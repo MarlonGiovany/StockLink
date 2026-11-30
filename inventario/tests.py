@@ -221,7 +221,7 @@ class CadastroComProdutoTests(BaseLogada):
         self.assertEqual(resposta.status_code, 302)
         eq = Equipamento.objects.get(numero_patrimonio="9001")
         self.assertEqual(eq.produto, self.desktop)
-        self.assertEqual(eq.processador, "Intel Core i5-10500")
+        self.assertEqual(eq.processador, "INTEL CORE I5-10500")
         self.assertEqual(eq.memoria_ram, "8 GB DDR4")
         self.assertEqual(eq.armazenamento, "SSD 256 GB")
 
@@ -756,7 +756,7 @@ class LocacaoAtivaUnicaTests(BaseLogada):
         resposta = self.editar(local="Sala 2")
         self.assertEqual(resposta.status_code, 302)
         self.maquina.refresh_from_db()
-        self.assertEqual(self.maquina.local, "Sala 2")
+        self.assertEqual(self.maquina.local, "SALA 2")
 
     def test_edicao_libera_disponivel_depois_da_devolucao(self):
         locacao = Locacao.objects.get(equipamento=self.maquina, ativa=True)
@@ -2512,7 +2512,7 @@ class ImportarMaquinasTests(BaseLogada):
         self.roda(caminho, "--confirmar")
         eq = Equipamento.objects.get(numero_patrimonio="2755")
         self.assertEqual((eq.marca, eq.modelo, eq.numero_serie, eq.local, eq.produto.nome),
-                         ("PANTUM", "P3010DW", "CP2LV00027", "Comando", "Impressora"))
+                         ("PANTUM", "P3010DW", "CP2LV00027", "COMANDO", "Impressora"))
         self.assertEqual(eq.status, Equipamento.Status.LOCADO)
         locacao = eq.locacoes.get()
         self.assertTrue(locacao.ativa)
@@ -3390,6 +3390,107 @@ class BuscaPorClienteELocalTests(BaseLogada):
         )
 
 
+class EquipamentoEmMaiusculasTests(BaseLogada):
+    """Os textos do equipamento são gravados em maiúsculas."""
+
+    def setUp(self):
+        super().setUp()
+        self.maquina = Equipamento.objects.get(numero_patrimonio="1001")
+
+    def dados(self, **extra):
+        dados = {
+            "produto": self.desktop.pk, "marca": "dell", "modelo": "optiplex",
+            "numero_serie": "ab1c", "numero_patrimonio": "a10",
+            "processador": "intel i5", "memoria_ram": "8 gb",
+            "armazenamento": "ssd 256 gb", "valor_compra": "",
+            "data_aquisicao": "", "fornecedor": "", "local": "fundação",
+            "setor": "recepção", "status": "DISPONIVEL",
+            "observacoes": "não liga",
+        }
+        dados.update(extra)
+        return dados
+
+    def confere(self, eq):
+        for campo in Equipamento.CAMPOS_MAIUSCULOS:
+            self.assertEqual(getattr(eq, campo), self.dados()[campo].upper(), campo)
+
+    def test_cadastro(self):
+        self.client.post(reverse("equipamento_novo"), self.dados())
+        eq = Equipamento.objects.get(numero_patrimonio="A10")
+        self.confere(eq)
+        self.assertEqual(eq.produto.nome, "Desktop")
+
+    def test_edicao(self):
+        self.client.post(reverse("equipamento_editar", args=[self.maquina.pk]),
+                         self.dados())
+        self.maquina.refresh_from_db()
+        self.confere(self.maquina)
+
+    def test_admin(self):
+        url = reverse("admin:inventario_equipamento_add")
+        self.assertContains(self.client.get(url), "maiusculas.js")
+        dados = self.dados()
+        for prefixo in ("manutencoes", "locacoes", "movimentacoes"):
+            dados[f"{prefixo}-TOTAL_FORMS"] = "0"
+            dados[f"{prefixo}-INITIAL_FORMS"] = "0"
+        self.client.post(url, dados)
+        self.confere(Equipamento.objects.get(numero_patrimonio="A10"))
+
+    def test_tela_marca_os_campos_e_carrega_o_script(self):
+        resposta = self.client.get(reverse("equipamento_novo"))
+        self.assertContains(resposta, "maiusculas.js")
+        self.assertContains(resposta, "data-maiusculas",
+                            count=len(Equipamento.CAMPOS_MAIUSCULOS))
+
+    def test_so_trocar_a_caixa_nao_vira_mudanca_de_lugar(self):
+        Equipamento.objects.filter(pk=self.maquina.pk).update(
+            local="Fundação", setor="Recepção")
+        self.client.post(reverse("equipamento_editar", args=[self.maquina.pk]),
+                         self.dados())
+        self.maquina.refresh_from_db()
+        self.assertEqual(self.maquina.local, "FUNDAÇÃO")
+        self.assertFalse(self.maquina.movimentacoes.filter(
+            tipo=Movimentacao.Tipo.LOCAL).exists())
+
+    def test_inf_antigo_em_minusculas_nao_se_repete(self):
+        Equipamento.objects.filter(pk=self.maquina.pk).update(numero_patrimonio="a10")
+        resposta = self.client.post(reverse("equipamento_novo"), self.dados())
+        self.assertContains(resposta, "já existe")
+        self.assertFalse(Equipamento.objects.filter(numero_patrimonio="A10").exists())
+        # A própria máquina antiga continua editável
+        self.client.post(reverse("equipamento_editar", args=[self.maquina.pk]),
+                         self.dados())
+        self.maquina.refresh_from_db()
+        self.assertEqual(self.maquina.numero_patrimonio, "A10")
+
+    def test_importacao_json(self):
+        Equipamento.objects.filter(pk=self.maquina.pk).update(numero_patrimonio="a10")
+        caminho = os.path.join(tempfile.mkdtemp(), "e.json")
+        base = {"marca": "dell", "modelo": "optiplex", "serie": "x1y",
+                "local": "recepção", "status": "outro"}
+        with open(caminho, "w", encoding="utf-8") as f:
+            json.dump([{**base, "inf": "a10"}, {**base, "inf": "b20"}], f)
+        call_command("importar_json", caminho, stdout=io.StringIO())
+        self.assertFalse(Equipamento.objects.filter(numero_patrimonio="A10").exists())
+        eq = Equipamento.objects.get(numero_patrimonio="B20")
+        self.assertEqual((eq.marca, eq.modelo, eq.numero_serie, eq.local),
+                         ("DELL", "OPTIPLEX", "X1Y", "RECEPÇÃO"))
+        self.assertEqual(eq.observacoes, eq.observacoes.upper())
+
+    def test_importacao_csv(self):
+        cliente = Cliente.objects.create(nome="Cliente")
+        caminho = os.path.join(tempfile.mkdtemp(), "m.csv")
+        with open(caminho, "w", encoding="utf-8") as f:
+            f.write("inf;produto;marca;modelo;serie;local;setor\n"
+                    "b20;Impressora;epson;l6270;x1y;recepção;uti\n")
+        call_command("importar_maquinas", caminho, "--cliente", str(cliente.pk),
+                     "--confirmar", stdout=io.StringIO())
+        eq = Equipamento.objects.get(numero_patrimonio="B20")
+        self.assertEqual((eq.marca, eq.modelo, eq.numero_serie, eq.local, eq.setor),
+                         ("EPSON", "L6270", "X1Y", "RECEPÇÃO", "UTI"))
+        self.assertEqual(eq.produto, self.impressora)
+
+
 class PaginacaoDaListaDeEquipamentosTests(BaseLogada):
     """20 equipamentos por página, mantendo busca e filtros nos links."""
 
@@ -3467,7 +3568,7 @@ class SetorDoEquipamentoTests(BaseLogada):
         ))
         eq = Equipamento.objects.get(numero_patrimonio="5000")
         self.assertEqual(eq.setor, "UTI 2")
-        self.assertIn("'Hospital Renascença — UTI 2'",
+        self.assertIn("'HOSPITAL RENASCENÇA — UTI 2'",
                       eq.movimentacoes.get(tipo=Movimentacao.Tipo.CADASTRO).descricao)
 
     def test_setor_e_opcional(self):
@@ -3483,8 +3584,8 @@ class SetorDoEquipamentoTests(BaseLogada):
             tipo=Movimentacao.Tipo.LOCAL, descricao__startswith="Setor"
         ).values_list("descricao", flat=True))
         self.assertCountEqual(descricoes, [
-            "Setor: '—' → 'Recepção'.",
-            "Setor: 'Recepção' → 'Faturamento'.",
+            "Setor: '—' → 'RECEPÇÃO'.",
+            "Setor: 'RECEPÇÃO' → 'FATURAMENTO'.",
         ])
 
     def test_editar_sem_mudar_setor_nao_registra(self):

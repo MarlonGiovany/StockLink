@@ -157,7 +157,37 @@ class ProdutoForm(BootstrapFormMixin, forms.ModelForm):
         return produto
 
 
-class EquipamentoForm(BootstrapFormMixin, forms.ModelForm):
+class EquipamentoMaiusculasMixin:
+    """Textos do equipamento em maiúsculas, na tela do sistema e no /admin/.
+
+    O maiusculas.js converte enquanto se digita ou cola; aqui é a garantia
+    do servidor, que vale mesmo sem JavaScript.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for nome in Equipamento.CAMPOS_MAIUSCULOS:
+            if nome in self.fields:
+                self.fields[nome].widget.attrs["data-maiusculas"] = ""
+
+    def clean(self):
+        dados = super().clean()
+        for nome in Equipamento.CAMPOS_MAIUSCULOS:
+            if dados.get(nome):
+                dados[nome] = dados[nome].upper()
+        # O unique do banco diferencia "a10" de "A10": sem isto, repetir o
+        # INF de uma máquina antiga em minúsculas passaria como novo.
+        inf = dados.get("numero_patrimonio")
+        if inf and Equipamento.objects.filter(
+            numero_patrimonio__iexact=inf
+        ).exclude(pk=self.instance.pk).exists():
+            self.add_error(
+                "numero_patrimonio", "Equipamento com este INF já existe."
+            )
+        return dados
+
+
+class EquipamentoForm(EquipamentoMaiusculasMixin, BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = Equipamento
         fields = [

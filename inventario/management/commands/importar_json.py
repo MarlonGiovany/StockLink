@@ -32,25 +32,25 @@ class Command(BaseCommand):
 
         criados, pulados = 0, 0
         for item in dados:
-            patrimonio = str(item.get("inf") or "").strip()
+            patrimonio = str(item.get("inf") or "").strip().upper()
             if not patrimonio:
                 self.stdout.write(self.style.WARNING("Item sem patrimônio, ignorado."))
                 pulados += 1
                 continue
-            if Equipamento.objects.filter(numero_patrimonio=patrimonio).exists():
+            if Equipamento.objects.filter(numero_patrimonio__iexact=patrimonio).exists():
                 pulados += 1
                 continue
 
             status_orig = str(item.get("status") or "").upper()
             equipamento = Equipamento.objects.create(
-                marca=item.get("marca", ""),
-                modelo=item.get("modelo", ""),
-                numero_serie=str(item.get("serie") or ""),
+                marca=item.get("marca", "").upper(),
+                modelo=item.get("modelo", "").upper(),
+                numero_serie=str(item.get("serie") or "").upper(),
                 numero_patrimonio=patrimonio,
-                local=item.get("local", ""),
+                local=item.get("local", "").upper(),
                 status=STATUS_MAP.get(status_orig, Equipamento.Status.DISPONIVEL),
                 observacoes=(
-                    f"Importado do sistema antigo (status original: {status_orig})."
+                    f"Importado do sistema antigo (status original: {status_orig}).".upper()
                     if status_orig not in STATUS_MAP else ""
                 ),
             )

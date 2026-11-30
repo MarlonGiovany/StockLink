@@ -8,7 +8,8 @@ from django.db import models
 
 from .acesso import AdminLoginForm
 from .forms import (
-    LinkProtegidoMixin, confere_status_de_maquina_locada, protege_arquivo,
+    EquipamentoMaiusculasMixin, LinkProtegidoMixin,
+    confere_status_de_maquina_locada, protege_arquivo,
 )
 from .permissoes import eh_analista, pode_ver_contratos
 from .models import (
@@ -147,8 +148,12 @@ class ProdutoAdmin(admin.ModelAdmin):
         return obj.equipamentos.count()
 
 
-class EquipamentoAdminForm(forms.ModelForm):
-    """Mesma trava da tela do sistema: máquina locada não vira Disponível."""
+class EquipamentoAdminForm(EquipamentoMaiusculasMixin, forms.ModelForm):
+    """Mesmas regras da tela do sistema: máquina locada não vira Disponível
+    e os textos são gravados em maiúsculas."""
+
+    class Media:
+        js = ["inventario/js/maiusculas.js"]
 
     def clean(self):
         dados = super().clean()

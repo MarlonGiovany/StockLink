@@ -371,13 +371,14 @@ def equipamento_editar(request, pk):
         form = EquipamentoForm(request.POST, instance=equipamento)
         if form.is_valid():
             equipamento = form.save()
-            if local_antigo != equipamento.local:
+            # Só trocar para maiúsculas não é mudança de lugar
+            if local_antigo.upper() != equipamento.local.upper():
                 registrar_movimentacao(
                     equipamento, Movimentacao.Tipo.LOCAL,
                     f"Localização: '{local_antigo or '—'}' → '{equipamento.local or '—'}'.",
                     request.user,
                 )
-            if setor_antigo != equipamento.setor:
+            if setor_antigo.upper() != equipamento.setor.upper():
                 registrar_movimentacao(
                     equipamento, Movimentacao.Tipo.LOCAL,
                     f"Setor: '{setor_antigo or '—'}' → '{equipamento.setor or '—'}'.",

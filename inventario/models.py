@@ -86,6 +86,13 @@ class Equipamento(models.Model):
         MANUTENCAO = "MANUTENCAO", "Em manutenção"
         BAIXADO = "BAIXADO", "Baixado / Descartado"
 
+    # Textos gravados sempre em maiúsculas (formulários e importações)
+    CAMPOS_MAIUSCULOS = (
+        "marca", "modelo", "numero_serie", "numero_patrimonio",
+        "processador", "memoria_ram", "armazenamento",
+        "local", "setor", "observacoes",
+    )
+
     # Identificação
     produto = models.ForeignKey(
         Produto, on_delete=models.PROTECT, null=True, blank=True,
