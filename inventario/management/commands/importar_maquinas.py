@@ -20,6 +20,8 @@ Nada é gravado se alguma linha tiver problema: INF vazio ou repetido, INF ou
 número de série que já existe no sistema, ou produto que não existe. Sem
 --confirmar, o comando só lista o que faria.
 
+Os textos são gravados em maiúsculas, como no cadastro manual.
+
 O CSV fica fora do repositório: são dados do cliente, não código.
 """
 import csv
@@ -66,10 +68,10 @@ class Command(BaseCommand):
                 erros.append(f"linha {n}: sem INF")
             elif inf in vistos:
                 erros.append(f"linha {n}: INF {inf} repetido no arquivo")
-            elif Equipamento.objects.filter(numero_patrimonio=inf).exists():
+            elif Equipamento.objects.filter(numero_patrimonio__iexact=inf).exists():
                 erros.append(f"linha {n}: INF {inf} já existe no sistema")
             vistos.add(inf)
-            if linha["serie"] and Equipamento.objects.filter(numero_serie=linha["serie"]).exists():
+            if linha["serie"] and Equipamento.objects.filter(numero_serie__iexact=linha["serie"]).exists():
                 erros.append(f"linha {n}: série {linha['serie']} já existe no sistema")
             if linha["produto"] not in produtos:
                 erros.append(f"linha {n}: produto '{linha['produto']}' não existe")
@@ -147,6 +149,11 @@ class Command(BaseCommand):
                 ]
         except FileNotFoundError:
             raise CommandError(f"Arquivo não encontrado: {arquivo}")
+        # O produto fica como está: precisa casar com o nome da lista.
+        for linha in linhas:
+            for coluna in linha:
+                if coluna != "produto":
+                    linha[coluna] = linha[coluna].upper()
         if not linhas:
             raise CommandError("O CSV não tem nenhuma máquina.")
         return linhas
