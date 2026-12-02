@@ -1237,6 +1237,18 @@ class EncerramentoDaOrdemDeServicoTests(BaseComChamado):
         self.assertEqual(resposta.status_code, 200)
         self.assertIn("arquivo_os", resposta.context["form"].errors)
 
+    def test_recusa_pdf_falso_na_os(self):
+        """Nome termina em .pdf, mas o conteúdo não começa com %PDF-."""
+        falso = SimpleUploadedFile(
+            "os-0001.pdf", b"isto nao e um pdf de verdade",
+            content_type="application/pdf",
+        )
+        resposta = self.encerra(arquivo_os=falso)
+        self.assertEqual(resposta.status_code, 200)
+        self.assertIn("arquivo_os", resposta.context["form"].errors)
+        self.chamado.refresh_from_db()
+        self.assertFalse(self.chamado.arquivo_os)
+
 
 @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
 class AnexoDaOrdemDeServicoTests(BaseComChamado):
@@ -1790,6 +1802,20 @@ class EdicaoDeAditivoTests(BaseLogada):
         self.assertEqual(resposta.status_code, 200)
         self.assertIn("arquivo", resposta.context["form"].errors)
 
+    def test_recusa_pdf_falso(self):
+        """Nome termina em .pdf, mas o conteúdo não começa com %PDF-."""
+        resposta = self.edita(
+            self.manual,
+            arquivo=SimpleUploadedFile(
+                "aditivo.pdf", b"isto nao e um pdf de verdade",
+                content_type="application/pdf",
+            ),
+        )
+        self.assertEqual(resposta.status_code, 200)
+        self.assertIn("arquivo", resposta.context["form"].errors)
+        self.manual.refresh_from_db()
+        self.assertFalse(self.manual.arquivo)
+
     def test_botao_de_editar_aparece_na_ficha_do_contrato(self):
         html = self.client.get(
             reverse("contrato_detalhe", args=[self.contrato.pk])
@@ -2139,7 +2165,7 @@ class TecnicoTests(BaseComPerfis):
             reverse("chamado_detalhe", args=[self.chamado.pk]),
             {"realizado": "Trocada a fonte.", "peca_substituida": "",
              "observacoes": "",
-             "arquivo_os": SimpleUploadedFile("os.jpg", b"foto",
+             "arquivo_os": SimpleUploadedFile("os.jpg", b"\xff\xd8\xff\xe0foto",
                                               content_type="image/jpeg")},
         )
         self.assertEqual(resposta.status_code, 302)
@@ -2218,10 +2244,13 @@ class RecepcaoTests(BaseComPerfis):
 @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
 class LimiteDeTamanhoDoArquivoTests(BaseComChamado):
     def anexa(self, tamanho):
+        # Prefixo de JPEG de verdade — senão a checagem de conteúdo (não só
+        # de tamanho) barraria o arquivo antes de chegar no teste do limite.
+        conteudo = b"\xff\xd8\xff" + b"x" * max(tamanho - 3, 0)
         return self.client.post(
             reverse("chamado_detalhe", args=[self.chamado.pk]),
             {"anexar": "1",
-             "arquivo_os": SimpleUploadedFile("foto.jpg", b"x" * tamanho,
+             "arquivo_os": SimpleUploadedFile("foto.jpg", conteudo,
                                               content_type="image/jpeg")},
         )
 
