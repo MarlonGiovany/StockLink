@@ -3325,6 +3325,29 @@ class LimiteDeTentativasDeLoginTests(TestCase):
         self.assertContains(resposta, "Muitas tentativas")
         self.assertNotIn("_auth_user_id", self.client.session)
 
+    def _erra_de_ips_diferentes(self, vezes, usuario="recepcao"):
+        for i in range(vezes):
+            self._entra("errada", usuario=usuario, ip=f"203.0.113.{i}")
+
+    def test_dezenove_erros_de_ips_diferentes_ainda_deixam_entrar(self):
+        # Cada IP sozinho erra só uma vez — a trava por IP nunca bateria.
+        self._erra_de_ips_diferentes(19)
+        resposta = self._entra(self.SENHA, ip="198.51.100.1")
+        self.assertEqual(resposta.status_code, 302)
+
+    def test_vinte_erros_de_ips_diferentes_bloqueiam_mesmo_de_um_ip_novo(self):
+        self._erra_de_ips_diferentes(20)
+        resposta = self._entra(self.SENHA, ip="198.51.100.1")
+        self.assertContains(resposta, "Muitas tentativas")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_bloqueio_global_acaba_depois_de_1_hora(self):
+        self._erra_de_ips_diferentes(20)
+        depois = timezone.now() + timedelta(minutes=61)
+        with mock.patch("django.utils.timezone.now", return_value=depois):
+            resposta = self._entra(self.SENHA, ip="198.51.100.1")
+        self.assertEqual(resposta.status_code, 302)
+
 
 class BuscaPorClienteELocalTests(BaseLogada):
     """A busca da lista de equipamentos olha o local físico E o cliente /
