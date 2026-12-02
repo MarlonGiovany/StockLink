@@ -7,6 +7,16 @@ testando senhas no usuário Admin sem parar.
 
 A trava é por usuário + IP: quem tenta de fora não consegue trancar a
 recepção, que entra de outro endereço.
+
+Segunda trava: por usuário, em qualquer IP
+-------------------------------------------
+
+A trava acima não pega um ataque espalhado por muitos endereços (lista de
+proxies, botnet): cada IP sozinho nunca chega aos 5 erros. Por isso existe
+um segundo limite, por usuário sem olhar o IP — bem mais alto e com janela
+mais larga (20 erros em 1 hora, de qualquer endereço), para não travar o uso
+normal (ninguém erra a senha 20 vezes numa hora), só quem testa senha
+trocando de endereço a cada poucas tentativas.
 """
 
 from datetime import timedelta
@@ -20,6 +30,10 @@ from .models import TentativaDeLogin
 
 LIMITE_DE_ERROS = 5
 MINUTOS_DE_BLOQUEIO = 15
+
+# Segunda trava (ver docstring do módulo): por usuário, somando todos os IPs.
+LIMITE_GLOBAL_DE_ERROS = 20
+MINUTOS_DE_BLOQUEIO_GLOBAL = 60
 
 MENSAGEM_BLOQUEIO = (
     f"Muitas tentativas com senha errada. Por segurança, o login deste "
@@ -51,15 +65,28 @@ def _inicio_da_janela():
     return timezone.now() - timedelta(minutes=MINUTOS_DE_BLOQUEIO)
 
 
+def _inicio_da_janela_global():
+    return timezone.now() - timedelta(minutes=MINUTOS_DE_BLOQUEIO_GLOBAL)
+
+
 def esta_bloqueado(usuario, ip):
-    return TentativaDeLogin.objects.filter(
-        usuario=_chave_usuario(usuario), ip=ip, quando__gte=_inicio_da_janela()
+    chave = _chave_usuario(usuario)
+    bloqueado_no_ip = TentativaDeLogin.objects.filter(
+        usuario=chave, ip=ip, quando__gte=_inicio_da_janela()
     ).count() >= LIMITE_DE_ERROS
+    if bloqueado_no_ip:
+        return True
+    # Não bateu o limite num IP só, mas muitos erros vindos de endereços
+    # diferentes também bloqueiam — é a trava contra ataque distribuído.
+    return TentativaDeLogin.objects.filter(
+        usuario=chave, quando__gte=_inicio_da_janela_global()
+    ).count() >= LIMITE_GLOBAL_DE_ERROS
 
 
 def registra_erro(usuario, ip):
-    # Aproveita para jogar fora o que já saiu da janela: a tabela não cresce.
-    TentativaDeLogin.objects.filter(quando__lt=_inicio_da_janela()).delete()
+    # Aproveita para jogar fora o que já saiu das duas janelas: a tabela não
+    # cresce. A retenção segue a janela global, que é a mais larga das duas.
+    TentativaDeLogin.objects.filter(quando__lt=_inicio_da_janela_global()).delete()
     TentativaDeLogin.objects.create(usuario=_chave_usuario(usuario), ip=ip)
 
 
