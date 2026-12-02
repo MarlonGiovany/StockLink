@@ -60,6 +60,38 @@ def _valida_tamanho(arquivo):
     return arquivo
 
 
+# Primeiros bytes de cada formato aceito (a "assinatura" do arquivo). Conferir
+# só a extensão do nome deixava passar qualquer conteúdo renomeado para
+# ".pdf"/".jpg"/etc — renomear um arquivo não muda os bytes dele.
+ASSINATURAS_POR_EXTENSAO = {
+    ".pdf": (b"%PDF-",),
+    ".jpg": (b"\xff\xd8\xff",),
+    ".jpeg": (b"\xff\xd8\xff",),
+    ".png": (b"\x89PNG\r\n\x1a\n",),
+}
+
+MENSAGEM_CONTEUDO_NAO_BATE = (
+    "Este arquivo não parece ser do tipo esperado — o conteúdo não bate com "
+    "a extensão do nome. Confira se é o arquivo certo e tente de novo."
+)
+
+
+def _confere_conteudo(arquivo, extensao):
+    """O começo do arquivo é mesmo da extensão que ele diz ter?
+
+    Mesma regra do `_valida_tamanho`: só confere o que acabou de chegar. Sem
+    assinatura cadastrada para a extensão, deixa passar.
+    """
+    if not isinstance(arquivo, UploadedFile):
+        return True
+    assinaturas = ASSINATURAS_POR_EXTENSAO.get(extensao)
+    if not assinaturas:
+        return True
+    inicio = arquivo.read(8)
+    arquivo.seek(0)
+    return any(inicio.startswith(a) for a in assinaturas)
+
+
 class _ArquivoAtual:
     """O arquivo já anexado, como o widget de upload o mostra.
 
@@ -539,8 +571,11 @@ class ContratoForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean_arquivo(self):
         arquivo = self.cleaned_data.get("arquivo")
-        if arquivo and getattr(arquivo, "name", "") and not arquivo.name.lower().endswith(".pdf"):
-            raise forms.ValidationError("O contrato precisa estar em PDF (.pdf).")
+        if arquivo and getattr(arquivo, "name", ""):
+            if not arquivo.name.lower().endswith(".pdf"):
+                raise forms.ValidationError("O contrato precisa estar em PDF (.pdf).")
+            if not _confere_conteudo(arquivo, ".pdf"):
+                raise forms.ValidationError(MENSAGEM_CONTEUDO_NAO_BATE)
         return _valida_tamanho(arquivo)
 
 
@@ -598,8 +633,11 @@ class AditivoForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean_arquivo(self):
         arquivo = self.cleaned_data.get("arquivo")
-        if arquivo and getattr(arquivo, "name", "") and not arquivo.name.lower().endswith(".pdf"):
-            raise forms.ValidationError("O aditivo precisa estar em PDF (.pdf).")
+        if arquivo and getattr(arquivo, "name", ""):
+            if not arquivo.name.lower().endswith(".pdf"):
+                raise forms.ValidationError("O aditivo precisa estar em PDF (.pdf).")
+            if not _confere_conteudo(arquivo, ".pdf"):
+                raise forms.ValidationError(MENSAGEM_CONTEUDO_NAO_BATE)
         return _valida_tamanho(arquivo)
 
     def clean(self):
@@ -645,8 +683,11 @@ class AditivoEdicaoForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean_arquivo(self):
         arquivo = self.cleaned_data.get("arquivo")
-        if arquivo and getattr(arquivo, "name", "") and not arquivo.name.lower().endswith(".pdf"):
-            raise forms.ValidationError("O aditivo precisa estar em PDF (.pdf).")
+        if arquivo and getattr(arquivo, "name", ""):
+            if not arquivo.name.lower().endswith(".pdf"):
+                raise forms.ValidationError("O aditivo precisa estar em PDF (.pdf).")
+            if not _confere_conteudo(arquivo, ".pdf"):
+                raise forms.ValidationError(MENSAGEM_CONTEUDO_NAO_BATE)
         return _valida_tamanho(arquivo)
 
 
@@ -838,12 +879,19 @@ EXTENSOES_OS = (".pdf", ".jpg", ".jpeg", ".png")
 
 
 def _valida_arquivo_os(arquivo):
-    if arquivo and getattr(arquivo, "name", ""):
-        if not arquivo.name.lower().endswith(EXTENSOES_OS):
+    nome = getattr(arquivo, "name", "") if arquivo else ""
+    if nome:
+        nome = nome.lower()
+        if not nome.endswith(EXTENSOES_OS):
             raise forms.ValidationError(
                 "A OS digitalizada precisa ser PDF, JPG ou PNG."
             )
-    return _valida_tamanho(arquivo)
+    arquivo = _valida_tamanho(arquivo)
+    if nome:
+        extensao = next(e for e in EXTENSOES_OS if nome.endswith(e))
+        if not _confere_conteudo(arquivo, extensao):
+            raise forms.ValidationError(MENSAGEM_CONTEUDO_NAO_BATE)
+    return arquivo
 
 
 class ChamadoEncerramentoForm(BootstrapFormMixin, forms.ModelForm):
