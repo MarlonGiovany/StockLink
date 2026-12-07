@@ -29,8 +29,8 @@ from django.utils import timezone
 from . import views
 from .forms import EquipamentoForm, ValorEmLoteForm
 from .models import (
-    Aditivo, Chamado, Cliente, Contrato, Equipamento, Locacao, Manutencao,
-    Movimentacao, Produto,
+    Aditivo, ApuracaoImpressao, Chamado, Cliente, Contrato, Equipamento,
+    Locacao, Manutencao, Movimentacao, Produto,
 )
 
 # A função de classificação mora na migração 0009 (nome começa com dígito,
@@ -4296,3 +4296,245 @@ class AbaTarefasTests(BaseComPerfis):
     def test_chave_curta_demais_conta_como_sem_chave(self):
         resposta = self.client.get(reverse("tarefas_abrir"))
         self.assertRedirects(resposta, reverse("equipamento_lista"))
+
+
+class ApuracaoImpressaoTests(BaseLogada):
+    """Lançamento mensal do faturamento por página (PrintWay) de um contrato."""
+
+    def setUp(self):
+        super().setUp()
+        self.cliente = Cliente.objects.create(nome="FUNDAÇÃO DE BENEFICÊNCIA")
+        self.contrato = Contrato.objects.create(
+            cliente=self.cliente, valor=Decimal("29400"), data_contrato=date(2026, 1, 1),
+        )
+
+    def test_mes_de_referencia_vira_sempre_dia_1(self):
+        a = ApuracaoImpressao.objects.create(
+            contrato=self.contrato, mes_referencia=date(2026, 11, 17), valor=Decimal("850"),
+        )
+        self.assertEqual(a.mes_referencia, date(2026, 11, 1))
+
+    def test_nao_deixa_lancar_duas_vezes_o_mesmo_mes_pelo_banco(self):
+        ApuracaoImpressao.objects.create(
+            contrato=self.contrato, mes_referencia=date(2026, 11, 1), valor=Decimal("850"),
+        )
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            ApuracaoImpressao.objects.create(
+                contrato=self.contrato, mes_referencia=date(2026, 11, 5), valor=Decimal("900"),
+            )
+
+    def test_tela_lanca_edita_e_exclui(self):
+        resposta = self.client.post(
+            reverse("apuracao_impressao_novo", args=[self.contrato.pk]),
+            {"mes_referencia": "2026-11", "valor": "850.00", "observacoes": "180.000 páginas"},
+        )
+        self.assertRedirects(resposta, reverse("contrato_detalhe", args=[self.contrato.pk]))
+        a = self.contrato.apuracoes_impressao.get()
+        self.assertEqual(a.mes_referencia, date(2026, 11, 1))
+        self.assertEqual(a.valor, Decimal("850.00"))
+        self.assertEqual(a.criado_por, self.user)
+
+        resposta = self.client.post(
+            reverse("apuracao_impressao_editar", args=[a.pk]),
+            {"mes_referencia": "2026-11", "valor": "900.00", "observacoes": "corrigido"},
+        )
+        self.assertRedirects(resposta, reverse("contrato_detalhe", args=[self.contrato.pk]))
+        a.refresh_from_db()
+        self.assertEqual(a.valor, Decimal("900.00"))
+
+        resposta = self.client.post(reverse("apuracao_impressao_excluir", args=[a.pk]))
+        self.assertRedirects(resposta, reverse("contrato_detalhe", args=[self.contrato.pk]))
+        self.assertEqual(self.contrato.apuracoes_impressao.count(), 0)
+
+    def test_tela_recusa_lancar_o_mesmo_mes_duas_vezes(self):
+        ApuracaoImpressao.objects.create(
+            contrato=self.contrato, mes_referencia=date(2026, 11, 1), valor=Decimal("850"),
+        )
+        resposta = self.client.post(
+            reverse("apuracao_impressao_novo", args=[self.contrato.pk]),
+            {"mes_referencia": "2026-11", "valor": "900.00", "observacoes": ""},
+        )
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(resposta, "Já existe um lançamento")
+        self.assertEqual(self.contrato.apuracoes_impressao.count(), 1)
+
+    def test_contrato_detalhe_mostra_o_total_lancado(self):
+        ApuracaoImpressao.objects.create(
+            contrato=self.contrato, mes_referencia=date(2026, 10, 1), valor=Decimal("700"),
+        )
+        ApuracaoImpressao.objects.create(
+            contrato=self.contrato, mes_referencia=date(2026, 11, 1), valor=Decimal("850"),
+        )
+        tela = self.client.get(reverse("contrato_detalhe", args=[self.contrato.pk]))
+        self.assertContains(tela, "R$ 1.550,00")
+
+    def test_locacao_aceita_valor_por_pagina_opcional(self):
+        impressora = self.impressora
+        maquina = Equipamento.objects.create(
+            produto=impressora, marca="HP", modelo="M428", numero_patrimonio="9001",
+        )
+        resposta = self.client.post(
+            reverse("locacao_nova", args=[maquina.pk]),
+            {
+                "cliente": self.cliente.pk, "valor": "0", "valor_por_pagina": "0.05",
+                "data_inicio": "2026-11-01", "ativa": "on",
+            },
+        )
+        self.assertRedirects(resposta, reverse("equipamento_detalhe", args=[maquina.pk]))
+        locacao = maquina.locacoes.get()
+        self.assertEqual(locacao.valor_por_pagina, Decimal("0.0500"))
+
+        ficha = self.client.get(reverse("equipamento_detalhe", args=[maquina.pk]))
+        self.assertContains(ficha, "Valor por página")
+
+
+class EdicaoDeLocacaoTests(BaseLogada):
+    """Corrige o valor (e o valor por página) de uma locação já registrada."""
+
+    def setUp(self):
+        super().setUp()
+        self.cliente = Cliente.objects.create(nome="CLINICA Y")
+        self.maquina = Equipamento.objects.get(numero_patrimonio="1002")  # impressora
+        self.locacao = Locacao.objects.create(
+            equipamento=self.maquina, cliente=self.cliente,
+            valor=Decimal("0"), data_inicio=date(2026, 11, 1),
+        )
+
+    def test_tela_mostra_o_link_e_atualiza_o_valor(self):
+        ficha = self.client.get(reverse("equipamento_detalhe", args=[self.maquina.pk]))
+        self.assertContains(ficha, reverse("locacao_editar", args=[self.locacao.pk]))
+
+        resposta = self.client.post(
+            reverse("locacao_editar", args=[self.locacao.pk]),
+            {"valor": "0", "valor_por_pagina": "0.08", "observacoes": "Cobrada pelo PrintWay"},
+        )
+        self.assertRedirects(resposta, reverse("equipamento_detalhe", args=[self.maquina.pk]))
+        self.locacao.refresh_from_db()
+        self.assertEqual(self.locacao.valor_por_pagina, Decimal("0.0800"))
+        self.assertEqual(self.locacao.observacoes, "Cobrada pelo PrintWay")
+
+        ficha = self.client.get(reverse("equipamento_detalhe", args=[self.maquina.pk]))
+        self.assertContains(ficha, "0,0800")
+
+    def test_nao_muda_cliente_nem_contrato(self):
+        outro_cliente = Cliente.objects.create(nome="OUTRO CLIENTE")
+        self.client.post(
+            reverse("locacao_editar", args=[self.locacao.pk]),
+            {
+                "valor": "50", "valor_por_pagina": "", "observacoes": "",
+                "cliente": outro_cliente.pk,
+            },
+        )
+        self.locacao.refresh_from_db()
+        self.assertEqual(self.locacao.cliente, self.cliente)
+        self.assertEqual(self.locacao.valor, Decimal("50"))
+
+    def test_exige_permissao(self):
+        tecnico = get_user_model().objects.create_user("tec-sem-permissao", password="x")
+        self.client.force_login(tecnico)
+        self.assertEqual(
+            self.client.get(reverse("locacao_editar", args=[self.locacao.pk])).status_code, 403
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("locacao_editar", args=[self.locacao.pk]), {"valor": "999"}
+            ).status_code, 403,
+        )
+        self.locacao.refresh_from_db()
+        self.assertEqual(self.locacao.valor, Decimal("0"))
+
+
+class PerfilFinanceiroEImpressaoTests(BaseLogada):
+    """O Financeiro lança e edita faturamento de impressão, mas não exclui."""
+
+    def setUp(self):
+        super().setUp()
+        from .permissoes import aplica_perfil
+        self.fin = get_user_model().objects.create_user("financeiro2", password="x")
+        aplica_perfil(self.fin, "financeiro")
+        self.cliente = Cliente.objects.create(nome="CLINICA X")
+        self.contrato = Contrato.objects.create(cliente=self.cliente, valor=Decimal("1000"))
+        self.apuracao = ApuracaoImpressao.objects.create(
+            contrato=self.contrato, mes_referencia=date(2026, 11, 1), valor=Decimal("300"),
+        )
+        self.client.force_login(self.fin)
+
+    def test_lanca_e_edita(self):
+        resposta = self.client.post(
+            reverse("apuracao_impressao_novo", args=[self.contrato.pk]),
+            {"mes_referencia": "2026-12", "valor": "400.00", "observacoes": ""},
+        )
+        self.assertEqual(resposta.status_code, 302)
+        resposta = self.client.post(
+            reverse("apuracao_impressao_editar", args=[self.apuracao.pk]),
+            {"mes_referencia": "2026-11", "valor": "350.00", "observacoes": ""},
+        )
+        self.assertEqual(resposta.status_code, 302)
+
+    def test_nao_exclui(self):
+        resposta = self.client.post(
+            reverse("apuracao_impressao_excluir", args=[self.apuracao.pk])
+        )
+        self.assertEqual(resposta.status_code, 403)
+        self.assertEqual(ApuracaoImpressao.objects.count(), 1)
+
+
+class ReceitaDeImpressaoNoDashboardTests(BaseLogada):
+    """A receita de impressão do painel soma os lançamentos do PrintWay no período."""
+
+    def setUp(self):
+        super().setUp()
+        from . import dashboard
+        self.painel = dashboard
+        self.hoje = date(2026, 11, 20)
+        self.cliente_a = Cliente.objects.create(nome="HOSPITAL A")
+        self.cliente_b = Cliente.objects.create(nome="CLINICA B")
+        self.contrato_a = Contrato.objects.create(
+            cliente=self.cliente_a, valor=Decimal("1000"), data_contrato=date(2026, 1, 1),
+        )
+        self.contrato_b = Contrato.objects.create(
+            cliente=self.cliente_b, valor=Decimal("0"), data_contrato=date(2026, 1, 1),
+        )
+
+    def montar(self, ano=2026, mes=11, cliente=None, ate=None):
+        return self.painel.montar((ano, mes), ate, cliente, hoje=self.hoje)
+
+    def test_soma_so_os_lancamentos_dentro_do_periodo(self):
+        ApuracaoImpressao.objects.create(
+            contrato=self.contrato_a, mes_referencia=date(2026, 11, 1), valor=Decimal("850"),
+        )
+        ApuracaoImpressao.objects.create(
+            contrato=self.contrato_b, mes_referencia=date(2026, 11, 1), valor=Decimal("200"),
+        )
+        # Fora do período pedido (outubro) — não entra na conta de novembro.
+        ApuracaoImpressao.objects.create(
+            contrato=self.contrato_a, mes_referencia=date(2026, 10, 1), valor=Decimal("700"),
+        )
+        d = self.montar(mes=11)
+        self.assertEqual(d["impressao"]["valor"], Decimal("1050"))
+        self.assertEqual(len(d["impressao"]["linhas"]), 2)
+
+    def test_filtra_por_cliente(self):
+        ApuracaoImpressao.objects.create(
+            contrato=self.contrato_a, mes_referencia=date(2026, 11, 1), valor=Decimal("850"),
+        )
+        ApuracaoImpressao.objects.create(
+            contrato=self.contrato_b, mes_referencia=date(2026, 11, 1), valor=Decimal("200"),
+        )
+        d = self.montar(mes=11, cliente=self.cliente_a)
+        self.assertEqual(d["impressao"]["valor"], Decimal("850"))
+
+    def test_nao_entra_na_receita_recorrente(self):
+        ApuracaoImpressao.objects.create(
+            contrato=self.contrato_a, mes_referencia=date(2026, 11, 1), valor=Decimal("850"),
+        )
+        d = self.montar(mes=11)
+        self.assertEqual(d["recorrente"]["valor"], Decimal("1000"))
+
+    def test_tela_do_dashboard_mostra_o_card(self):
+        ApuracaoImpressao.objects.create(
+            contrato=self.contrato_a, mes_referencia=date(2026, 11, 1), valor=Decimal("850"),
+        )
+        resposta = self.client.get(reverse("dashboard") + "?mes=2026-11")
+        self.assertContains(resposta, "Receita de impressão")
+        self.assertContains(resposta, "R$ 850,00")

@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from .models import (
     Aditivo,
+    ApuracaoImpressao,
     Chamado,
     Cliente,
     Contrato,
@@ -307,10 +308,11 @@ class LocacaoForm(BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = Locacao
         fields = [
-            "cliente", "contrato", "valor",
+            "cliente", "contrato", "valor", "valor_por_pagina",
             "data_inicio", "data_fim", "ativa", "observacoes",
         ]
         widgets = {
+            "valor_por_pagina": forms.NumberInput(attrs={"step": "0.0001", "min": "0"}),
             "data_inicio": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "data_fim": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "observacoes": forms.Textarea(attrs={"rows": 2}),
@@ -334,6 +336,25 @@ class LocacaoForm(BootstrapFormMixin, forms.ModelForm):
                     f'ou deixe em branco para anexar depois.',
                 )
         return dados
+
+
+class LocacaoEdicaoForm(BootstrapFormMixin, forms.ModelForm):
+    """Corrige o valor de uma locação já registrada.
+
+    Não mexe em cliente, contrato ou datas: trocar de contrato já tem sua
+    própria tela (`locacao_vincular_contrato`) e devolver a máquina também
+    (`locacao_encerrar`). Aqui é só para corrigir o valor ou o valor por
+    página — por exemplo, numa impressora que passou a ser cobrada pelo
+    PrintWay depois de já estar instalada.
+    """
+
+    class Meta:
+        model = Locacao
+        fields = ["valor", "valor_por_pagina", "observacoes"]
+        widgets = {
+            "valor_por_pagina": forms.NumberInput(attrs={"step": "0.0001", "min": "0"}),
+            "observacoes": forms.Textarea(attrs={"rows": 2}),
+        }
 
 
 class ValorEmLoteForm(forms.Form):
@@ -648,6 +669,50 @@ class AditivoEdicaoForm(BootstrapFormMixin, forms.ModelForm):
         if arquivo and getattr(arquivo, "name", "") and not arquivo.name.lower().endswith(".pdf"):
             raise forms.ValidationError("O aditivo precisa estar em PDF (.pdf).")
         return _valida_tamanho(arquivo)
+
+
+class ApuracaoImpressaoForm(BootstrapFormMixin, forms.ModelForm):
+    """Lançamento mensal do que o PrintWay apurou para um contrato de impressão."""
+
+    class Meta:
+        model = ApuracaoImpressao
+        fields = ["mes_referencia", "valor", "observacoes"]
+        widgets = {
+            "mes_referencia": forms.DateInput(
+                attrs={"type": "month"}, format="%Y-%m",
+            ),
+            "observacoes": forms.Textarea(attrs={
+                "rows": 2,
+                "placeholder": "Ex.: 180.000 páginas impressas, ou excedente de "
+                               "12.000 páginas sobre a franquia.",
+            }),
+        }
+
+    def __init__(self, *args, contrato=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["mes_referencia"].input_formats = ["%Y-%m"]
+        # Passado pela view (contrato da URL, ou o da própria instância numa
+        # edição) — não é campo do formulário, só serve para a trava abaixo.
+        self.contrato = contrato or getattr(self.instance, "contrato", None)
+
+    def clean_mes_referencia(self):
+        mes = self.cleaned_data.get("mes_referencia")
+        return mes.replace(day=1) if mes else mes
+
+    def clean(self):
+        dados = super().clean()
+        mes = dados.get("mes_referencia")
+        if mes and self.contrato:
+            ja_existe = ApuracaoImpressao.objects.filter(
+                contrato=self.contrato, mes_referencia=mes,
+            ).exclude(pk=self.instance.pk)
+            if ja_existe.exists():
+                self.add_error(
+                    "mes_referencia",
+                    "Já existe um lançamento para este contrato neste mês. "
+                    "Edite o lançamento existente em vez de criar outro.",
+                )
+        return dados
 
 
 class EquipamentoSelect(forms.Select):

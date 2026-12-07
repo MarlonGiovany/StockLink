@@ -38,7 +38,9 @@ from decimal import Decimal
 from django.db.models import Q, Sum
 from django.utils import timezone
 
-from .models import Chamado, Contrato, Locacao, Manutencao, formata_duracao
+from .models import (
+    ApuracaoImpressao, Chamado, Contrato, Locacao, Manutencao, formata_duracao,
+)
 
 MESES = [
     "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho",
@@ -193,6 +195,36 @@ def receita_recorrente(contratos, dia):
         "sem_valor": sem_valor,
         "por_cliente": sorted(
             ({"cliente": nome, **linha} for nome, linha in por_cliente.items()),
+            key=lambda linha: (-linha["valor"], linha["cliente"]),
+        ),
+    }
+
+
+def receita_impressao(contratos, inicio, fim):
+    """Soma do que o PrintWay apurou nos meses do período, por contrato.
+
+    Diferente da receita recorrente (uma foto no fim do período), esse valor
+    é a soma de tudo o que foi lançado (ver `ApuracaoImpressao`) com mês de
+    referência dentro de `inicio`–`fim` — porque varia mês a mês, não é um
+    "valor mensal atual" para tirar foto.
+    """
+    ids = [c.pk for c in contratos]
+    apuracoes = list(
+        ApuracaoImpressao.objects.filter(
+            contrato_id__in=ids, mes_referencia__gte=inicio, mes_referencia__lte=fim,
+        ).select_related("contrato", "contrato__cliente")
+    )
+    por_cliente = defaultdict(lambda: ZERO)
+    total = ZERO
+    for a in apuracoes:
+        nome = _nome_cliente(a.contrato)
+        por_cliente[nome] += a.valor
+        total += a.valor
+    return {
+        "valor": total,
+        "linhas": sorted(apuracoes, key=lambda a: (a.mes_referencia, _nome_cliente(a.contrato))),
+        "por_cliente": sorted(
+            ({"cliente": nome, "valor": valor} for nome, valor in por_cliente.items()),
             key=lambda linha: (-linha["valor"], linha["cliente"]),
         ),
     }
@@ -457,6 +489,7 @@ def montar(de, ate=None, cliente=None, hoje=None):
 
     recorrente = receita_recorrente(contratos, referencia)
     recorrente_anterior = receita_recorrente(contratos, ref_inicio)
+    impressao = receita_impressao(contratos, inicio, fim)
     movimento_comercial = contratacoes_e_perdas(contratos, locacoes, inicio, fim)
     movimentos = movimentacao_equipamentos(locacoes, inicio, fim)
     indicador_sla = sla(chamados_qs, inicio, fim, hoje)
@@ -482,6 +515,7 @@ def montar(de, ate=None, cliente=None, hoje=None):
         serie.append({
             "rotulo": f"{MESES_CURTOS[m - 1]}/{str(a)[2:]}",
             "recorrente": float(receita_recorrente(contratos, min(fim_mes, hoje))["valor"]),
+            "impressao": float(receita_impressao(contratos, ini_mes, fim_mes)["valor"]),
             "nova": float(comercial_mes["novas"]["valor"]),
             "perdida": float(comercial_mes["perdas"]["valor"]),
             "media_horas": (
@@ -559,6 +593,7 @@ def montar(de, ate=None, cliente=None, hoje=None):
             recorrente["valor"], recorrente_anterior["valor"]
         ),
         "contratos_ativos": recorrente["contratos"],
+        "impressao": impressao,
         "novas": movimento_comercial["novas"],
         "perdas": movimento_comercial["perdas"],
         "movimentos": movimentos,

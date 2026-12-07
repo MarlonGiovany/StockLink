@@ -11,6 +11,7 @@ urlpatterns = [
     path("equipamento/<int:pk>/excluir/", views.equipamento_excluir, name="equipamento_excluir"),
     path("equipamento/<int:pk>/manutencao/", views.manutencao_nova, name="manutencao_nova"),
     path("equipamento/<int:pk>/locacao/", views.locacao_nova, name="locacao_nova"),
+    path("locacao/<int:pk>/editar/", views.locacao_editar, name="locacao_editar"),
     path("locacao/<int:pk>/encerrar/", views.locacao_encerrar, name="locacao_encerrar"),
     path("locacao/<int:pk>/contrato/", views.locacao_vincular_contrato,
          name="locacao_vincular_contrato"),
@@ -43,6 +44,12 @@ urlpatterns = [
          name="locacao_valor_em_lote"),
     path("aditivo/<int:pk>/editar/", views.aditivo_editar, name="aditivo_editar"),
     path("aditivo/<int:pk>/excluir/", views.aditivo_excluir, name="aditivo_excluir"),
+    path("contratos/<int:pk>/impressao/", views.apuracao_impressao_novo,
+         name="apuracao_impressao_novo"),
+    path("impressao/<int:pk>/editar/", views.apuracao_impressao_editar,
+         name="apuracao_impressao_editar"),
+    path("impressao/<int:pk>/excluir/", views.apuracao_impressao_excluir,
+         name="apuracao_impressao_excluir"),
 
     # PDFs passam pelo Django para a permissão valer (não são mais URL pública)
     path("contratos/<int:pk>/pdf/", views.contrato_pdf, name="contrato_pdf"),

@@ -115,6 +115,16 @@
     </button>
   </div>
   <div class="col-sm-6 col-xl-3">
+    <button type="button" class="dg-card" data-bs-toggle="modal" data-bs-target="#m-impressao">
+      <div class="dg-rotulo">Receita de impressão (PrintWay)</div>
+      <div class="dg-numero dg-verde">R$ {{ d.impressao.valor|floatformat:2 }}</div>
+      <div class="dg-sub">
+        apurada {{ d.no_periodo }} em contratos por página ou excedente de franquia
+        {% if not d.impressao.linhas %}<br>Nenhum lançamento {{ d.no_periodo }}{% endif %}
+      </div>
+    </button>
+  </div>
+  <div class="col-sm-6 col-xl-3">
     <button type="button" class="dg-card" data-bs-toggle="modal" data-bs-target="#m-perdas">
       <div class="dg-rotulo">Receita perdida</div>
       <div class="dg-numero {% if d.perdas.valor %}dg-vermelho{% endif %}">R$ {{ d.perdas.valor|floatformat:2 }}</div>
@@ -257,8 +267,8 @@
 <div class="dg-secao">Evolução — {% if d.um_mes %}últimos 12 meses{% else %}mês a mês no período{% endif %}</div>
 <div class="row g-3">
   <div class="col-lg-6"><div class="dg-card">
-    <div class="dg-rotulo mb-2">Receita recorrente (R$/mês)</div>
-    <div class="dg-grafico"><canvas id="g-recorrente" aria-label="Receita recorrente por mês"></canvas></div>
+    <div class="dg-rotulo mb-2">Receita recorrente × impressão (R$/mês)</div>
+    <div class="dg-grafico"><canvas id="g-recorrente" aria-label="Receita recorrente e de impressão por mês"></canvas></div>
   </div></div>
   <div class="col-lg-6"><div class="dg-card">
     <div class="dg-rotulo mb-2">Receita nova × perdida (R$/mês)</div>
@@ -312,11 +322,16 @@
     graficos = [
       new Chart(document.getElementById('g-recorrente'), {
         type: 'line',
-        data: { labels: rotulos, datasets: [{ label: 'Receita recorrente',
-          data: serie.map(function (s) { return s.recorrente; }),
-          borderColor: '#16A34A', backgroundColor: 'rgba(22,163,74,.12)', fill: true, tension: .25, pointRadius: 3 }] },
-        options: { maintainAspectRatio: false, plugins: { legend: { display: false },
-          tooltip: { callbacks: { label: function (x) { return 'R$ ' + x.parsed.y.toLocaleString('pt-BR', { minimumFractionDigits: 2 }); } } } },
+        data: { labels: rotulos, datasets: [
+          { label: 'Receita recorrente',
+            data: serie.map(function (s) { return s.recorrente; }),
+            borderColor: '#16A34A', backgroundColor: 'rgba(22,163,74,.12)', fill: true, tension: .25, pointRadius: 3 },
+          { label: 'Receita de impressão',
+            data: serie.map(function (s) { return s.impressao; }),
+            borderColor: '#2563EB', backgroundColor: 'rgba(37,99,235,.12)', fill: true, tension: .25, pointRadius: 3 }
+        ] },
+        options: { maintainAspectRatio: false, plugins: { legend: { labels: { color: c.texto, boxWidth: 12 } },
+          tooltip: { callbacks: { label: function (x) { return x.dataset.label + ': R$ ' + x.parsed.y.toLocaleString('pt-BR', { minimumFractionDigits: 2 }); } } } },
           scales: eixos(c, reais) }
       }),
       new Chart(document.getElementById('g-comercial'), {

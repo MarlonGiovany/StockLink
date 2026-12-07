@@ -107,7 +107,12 @@
                 <td><strong>{{ l.equipamento.numero_patrimonio }}</strong></td>
                 <td>{{ l.equipamento.produto|default:"—" }}</td>
                 <td>{{ l.equipamento.marca }} {{ l.equipamento.modelo }}</td>
-                <td class="text-end">R$ {{ l.valor|floatformat:2 }}</td>
+                <td class="text-end">
+                  R$ {{ l.valor|floatformat:2 }}
+                  {% if l.valor_por_pagina %}
+                    <br><span class="text-muted small">R$ {{ l.valor_por_pagina|floatformat:4 }}/pág.</span>
+                  {% endif %}
+                </td>
                 <td>{{ l.data_inicio|date:"d/m/Y" }}</td>
                 <td>
                   {% if l.aditivo %}
@@ -217,6 +222,52 @@
       </div>
     {% else %}
       <p class="text-muted mb-0">Nenhum aditivo registrado ainda. Use <strong>+ Novo aditivo</strong> para registrar uma alteração do contrato.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card shadow-sm mt-3">
+  <div class="card-body">
+    <div class="d-flex justify-content-between align-items-center mb-1">
+      <h6 class="text-uppercase text-muted mb-0">Faturamento por impressão (PrintWay)</h6>
+      {% if perms.inventario.add_apuracaoimpressao %}
+        <a href="{% url 'apuracao_impressao_novo' contrato.pk %}" class="btn btn-sm text-white" style="background:#16A34A;">+ Lançar mês</a>
+      {% endif %}
+    </div>
+    <p class="text-muted small mb-2">
+      Lançamento mensal do que o PrintWay apurou para este contrato — o
+      faturamento de um contrato por página, ou o excedente sobre a franquia
+      de um contrato de valor fixo. Esse valor não entra em "Valor mensal
+      atual" acima, porque varia mês a mês.
+    </p>
+    {% if apuracoes_impressao %}
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead class="table-light">
+            <tr><th>Mês</th><th class="text-end">Valor apurado</th><th>Observações</th><th></th></tr>
+          </thead>
+          <tbody>
+            {% for a in apuracoes_impressao %}
+            <tr>
+              <td><strong>{{ a.mes_referencia|date:"m/Y" }}</strong></td>
+              <td class="text-end">R$ {{ a.valor|floatformat:2 }}</td>
+              <td>{{ a.observacoes|default:"—" }}</td>
+              <td class="text-end text-nowrap">
+                {% if perms.inventario.change_apuracaoimpressao %}
+                  <a href="{% url 'apuracao_impressao_editar' a.pk %}" class="btn btn-sm btn-outline-secondary py-0" title="Editar lançamento"><i class="bi bi-pencil-fill"></i></a>
+                {% endif %}
+                {% if perms.inventario.delete_apuracaoimpressao %}
+                  <a href="{% url 'apuracao_impressao_excluir' a.pk %}" class="btn btn-sm btn-outline-danger py-0">×</a>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot><tr class="fw-semibold"><td>Total</td><td class="text-end">R$ {{ total_impressao|floatformat:2 }}</td><td></td><td></td></tr></tfoot>
+        </table>
+      </div>
+    {% else %}
+      <p class="text-muted mb-0">Nenhum lançamento ainda. Use <strong>+ Lançar mês</strong> para registrar o que o PrintWay apurou.</p>
     {% endif %}
   </div>
 </div>
