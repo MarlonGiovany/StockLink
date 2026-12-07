@@ -228,6 +228,15 @@ class Locacao(models.Model):
         "Valor da locação", max_digits=12, decimal_places=2,
         validators=[validar_nao_negativo],
     )
+    # Só para impressoras de contrato por página (PrintWay): preço de cada
+    # página impressa nesta máquina. Fica em branco fora desse caso — o
+    # faturamento real do mês entra por `ApuracaoImpressao`, no contrato.
+    valor_por_pagina = models.DecimalField(
+        "Valor por página", max_digits=8, decimal_places=4,
+        null=True, blank=True, validators=[validar_nao_negativo],
+        help_text="Só para impressoras cobradas por página pelo PrintWay. "
+                  "Ex.: 0,05 — deixe em branco fora desse caso.",
+    )
     data_inicio = models.DateField("Início do contrato")
     data_fim = models.DateField("Término do contrato", null=True, blank=True)
     ativa = models.BooleanField("Locação ativa", default=True)
@@ -472,6 +481,62 @@ class Aditivo(models.Model):
 
     def __str__(self):
         return f"Aditivo {self.numero} — {self.contrato}"
+
+
+class ApuracaoImpressao(models.Model):
+    """Faturamento que o PrintWay apurou num mês, para um contrato de impressão.
+
+    Cobre os dois jeitos de cobrar por página: um contrato inteiramente por
+    página (o valor apurado é o faturamento do mês) e um contrato de valor
+    fixo com franquia de páginas (o valor apurado é só o excedente cobrado
+    naquele mês). O StockLink não calcula nada sozinho — o PrintWay já fez a
+    conta; aqui só se registra, mês a mês, o valor que ele apurou.
+    """
+
+    contrato = models.ForeignKey(
+        Contrato, on_delete=models.CASCADE,
+        related_name="apuracoes_impressao", verbose_name="Contrato",
+    )
+    mes_referencia = models.DateField(
+        "Mês de referência",
+        help_text="Mês a que se refere o valor apurado pelo PrintWay.",
+    )
+    valor = models.DecimalField(
+        "Valor apurado no mês", max_digits=12, decimal_places=2,
+        validators=[validar_nao_negativo],
+        help_text="Quanto o PrintWay apurou neste mês para este contrato — "
+                  "faturamento por página ou cobrança de páginas excedentes da franquia.",
+    )
+    observacoes = models.TextField("Observações", blank=True)
+    criado_em = models.DateTimeField("Lançado em", auto_now_add=True)
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        verbose_name="Lançado por",
+    )
+
+    class Meta:
+        verbose_name = "Apuração de impressão"
+        verbose_name_plural = "Apurações de impressão"
+        ordering = ["-mes_referencia", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["contrato", "mes_referencia"],
+                name="apuracao_impressao_unica_por_mes",
+                violation_error_message=(
+                    "Já existe um lançamento para este contrato neste mês. "
+                    "Edite o lançamento existente em vez de criar outro."
+                ),
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.contrato.identificacao} — {self.mes_referencia.strftime('%m/%Y')}"
+
+    def save(self, *args, **kwargs):
+        # Sempre o dia 1: o mês é a unidade, não o dia em que foi digitado.
+        if self.mes_referencia:
+            self.mes_referencia = self.mes_referencia.replace(day=1)
+        super().save(*args, **kwargs)
 
 
 class Movimentacao(models.Model):

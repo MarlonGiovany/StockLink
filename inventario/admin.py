@@ -14,6 +14,7 @@ from .forms import (
 from .permissoes import eh_analista, pode_ver_contratos
 from .models import (
     Aditivo,
+    ApuracaoImpressao,
     Chamado,
     Cliente,
     Contrato,
@@ -190,7 +191,8 @@ class ClienteAdmin(admin.ModelAdmin):
 
 @admin.register(Locacao)
 class LocacaoAdmin(EscondeContratoDaLocacaoMixin, admin.ModelAdmin):
-    list_display = ("equipamento", "cliente", "contrato", "valor", "data_inicio", "data_fim", "ativa")
+    list_display = ("equipamento", "cliente", "contrato", "valor", "valor_por_pagina",
+                    "data_inicio", "data_fim", "ativa")
     list_filter = ("ativa",)
     search_fields = ("equipamento__numero_patrimonio", "cliente__nome")
 
@@ -221,6 +223,12 @@ class AditivoInline(SoComAreaContratosMixin, admin.TabularInline):
     formfield_overrides = ARQUIVO_PROTEGIDO
 
 
+class ApuracaoImpressaoInline(SoComAreaContratosMixin, admin.TabularInline):
+    model = ApuracaoImpressao
+    extra = 0
+    fields = ("mes_referencia", "valor", "observacoes")
+
+
 @admin.register(Contrato)
 class ContratoAdmin(SoComAreaContratosMixin, admin.ModelAdmin):
     list_display = ("__str__", "titulo", "cliente", "data_contrato", "valor", "arquivo",
@@ -229,7 +237,7 @@ class ContratoAdmin(SoComAreaContratosMixin, admin.ModelAdmin):
     search_fields = ("titulo", "cliente__nome")
     date_hierarchy = "data_contrato"
     readonly_fields = ("criado_em", "criado_por", "cancelado_por")
-    inlines = [AditivoInline]
+    inlines = [AditivoInline, ApuracaoImpressaoInline]
     form = form_com_arquivo_protegido("arquivo", "contrato_pdf")
     formfield_overrides = ARQUIVO_PROTEGIDO
 
@@ -242,6 +250,14 @@ class AditivoAdmin(SoComAreaContratosMixin, admin.ModelAdmin):
     readonly_fields = ("criado_em", "criado_por")
     form = form_com_arquivo_protegido("arquivo", "aditivo_pdf")
     formfield_overrides = ARQUIVO_PROTEGIDO
+
+
+@admin.register(ApuracaoImpressao)
+class ApuracaoImpressaoAdmin(SoComAreaContratosMixin, admin.ModelAdmin):
+    list_display = ("contrato", "mes_referencia", "valor")
+    list_filter = ("mes_referencia",)
+    search_fields = ("contrato__cliente__nome",)
+    readonly_fields = ("criado_em", "criado_por")
 
 
 @admin.register(Movimentacao)

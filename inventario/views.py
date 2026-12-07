@@ -27,6 +27,7 @@ from . import tarefas_sso
 from .forms import (
     AditivoEdicaoForm,
     AditivoForm,
+    ApuracaoImpressaoForm,
     CancelamentoContratoForm,
     ChamadoAberturaForm,
     ChamadoAnexoForm,
@@ -36,6 +37,7 @@ from .forms import (
     ContratoForm,
     EquipamentoForm,
     FornecedorForm,
+    LocacaoEdicaoForm,
     LocacaoForm,
     ManutencaoForm,
     ProdutoForm,
@@ -43,6 +45,7 @@ from .forms import (
 )
 from .models import (
     Aditivo,
+    ApuracaoImpressao,
     Chamado,
     Cliente,
     Contrato,
@@ -499,6 +502,31 @@ def locacao_nova(request, pk):
     return render(
         request, "inventario/locacao_form.html",
         {"form": form, "equipamento": equipamento},
+    )
+
+
+@login_required
+@permission_required("inventario.change_locacao", raise_exception=True)
+def locacao_editar(request, pk):
+    """Corrige o valor (e o valor por página) de uma locação já registrada.
+
+    Troca de contrato e devolução têm suas próprias telas — aqui é só o
+    valor, para o caso de uma impressora que passou a ser cobrada pelo
+    PrintWay depois de já instalada, ou um valor digitado errado.
+    """
+    locacao = get_object_or_404(Locacao, pk=pk)
+    equipamento = locacao.equipamento
+    if request.method == "POST":
+        form = LocacaoEdicaoForm(request.POST, instance=locacao)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Locação atualizada.")
+            return redirect("equipamento_detalhe", pk=equipamento.pk)
+    else:
+        form = LocacaoEdicaoForm(instance=locacao)
+    return render(
+        request, "inventario/locacao_editar.html",
+        {"form": form, "locacao": locacao, "equipamento": equipamento},
     )
 
 
@@ -1143,11 +1171,14 @@ def contrato_detalhe(request, pk):
         .select_related("equipamento", "equipamento__produto", "cliente")
         .order_by("-ativa", "-data_inicio")
     )
+    apuracoes_impressao = contrato.apuracoes_impressao.all()
     contexto = {
         "contrato": contrato,
         "aditivos": aditivos,
         "ultimo_aditivo_id": ultimo_id,
         "locacoes": locacoes,
+        "apuracoes_impressao": apuracoes_impressao,
+        "total_impressao": apuracoes_impressao.aggregate(total=Sum("valor"))["total"],
         # O contador mostra só o que está ativo hoje; a tabela abaixo continua
         # listando também as locações encerradas, como histórico do contrato.
         "qtd_maquinas": locacoes.filter(ativa=True).count(),
@@ -1389,6 +1420,70 @@ def aditivo_excluir(request, pk):
     return render(
         request, "inventario/aditivo_excluir.html",
         {"aditivo": aditivo, "contrato": contrato, "locacoes": locacoes},
+    )
+
+
+# ----- Faturamento por impressão (PrintWay) -----
+
+@login_required
+@permission_required("inventario.add_apuracaoimpressao", raise_exception=True)
+@exige_area(VER_CONTRATOS)
+def apuracao_impressao_novo(request, pk):
+    contrato = get_object_or_404(Contrato, pk=pk)
+    if request.method == "POST":
+        form = ApuracaoImpressaoForm(request.POST, contrato=contrato)
+        if form.is_valid():
+            apuracao = form.save(commit=False)
+            apuracao.contrato = contrato
+            apuracao.criado_por = request.user
+            apuracao.save()
+            messages.success(
+                request,
+                f"Faturamento de {apuracao.mes_referencia.strftime('%m/%Y')} lançado.",
+            )
+            return redirect("contrato_detalhe", pk=contrato.pk)
+    else:
+        form = ApuracaoImpressaoForm(contrato=contrato)
+    return render(
+        request, "inventario/apuracao_impressao_form.html",
+        {"form": form, "contrato": contrato},
+    )
+
+
+@login_required
+@permission_required("inventario.change_apuracaoimpressao", raise_exception=True)
+@exige_area(VER_CONTRATOS)
+def apuracao_impressao_editar(request, pk):
+    apuracao = get_object_or_404(ApuracaoImpressao.objects.select_related("contrato"), pk=pk)
+    contrato = apuracao.contrato
+    if request.method == "POST":
+        form = ApuracaoImpressaoForm(request.POST, instance=apuracao, contrato=contrato)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Lançamento atualizado.")
+            return redirect("contrato_detalhe", pk=contrato.pk)
+    else:
+        form = ApuracaoImpressaoForm(instance=apuracao, contrato=contrato)
+    return render(
+        request, "inventario/apuracao_impressao_editar.html",
+        {"form": form, "apuracao": apuracao, "contrato": contrato},
+    )
+
+
+@login_required
+@permission_required("inventario.delete_apuracaoimpressao", raise_exception=True)
+@exige_area(VER_CONTRATOS)
+def apuracao_impressao_excluir(request, pk):
+    apuracao = get_object_or_404(ApuracaoImpressao.objects.select_related("contrato"), pk=pk)
+    contrato = apuracao.contrato
+    if request.method == "POST":
+        mes = apuracao.mes_referencia.strftime("%m/%Y")
+        apuracao.delete()
+        messages.success(request, f"Lançamento de {mes} excluído.")
+        return redirect("contrato_detalhe", pk=contrato.pk)
+    return render(
+        request, "inventario/apuracao_impressao_excluir.html",
+        {"apuracao": apuracao, "contrato": contrato},
     )
 
 

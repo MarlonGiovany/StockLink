@@ -65,6 +65,10 @@
         {% if locacao_ativa %}
           <p class="mb-1"><strong>Cliente:</strong> {{ locacao_ativa.cliente }}</p>
           <p class="mb-1"><strong>Valor:</strong> R$ {{ locacao_ativa.valor }}</p>
+          {% if locacao_ativa.valor_por_pagina %}
+            <p class="mb-1"><strong>Valor por página:</strong> R$ {{ locacao_ativa.valor_por_pagina|floatformat:4 }}
+               <span class="text-muted small">(PrintWay — contrato por página)</span></p>
+          {% endif %}
           <p class="mb-1"><strong>Início:</strong> {{ locacao_ativa.data_inicio|date:"d/m/Y" }}
              {% if locacao_ativa.data_fim %}· <strong>Término:</strong> {{ locacao_ativa.data_fim|date:"d/m/Y" }}{% endif %}</p>
           <p class="mb-1"><strong>Contrato:</strong>
@@ -124,10 +128,13 @@
             {% endif %}
           {% endif %}
           {% if perms.inventario.change_locacao %}
-            <form method="post" action="{% url 'locacao_encerrar' locacao_ativa.pk %}" class="mt-2">
-              {% csrf_token %}
-              <button class="btn btn-sm btn-outline-success">Registrar devolução</button>
-            </form>
+            <div class="d-flex gap-2 mt-2">
+              <a href="{% url 'locacao_editar' locacao_ativa.pk %}" class="btn btn-sm btn-outline-secondary">Editar valor</a>
+              <form method="post" action="{% url 'locacao_encerrar' locacao_ativa.pk %}">
+                {% csrf_token %}
+                <button class="btn btn-sm btn-outline-success">Registrar devolução</button>
+              </form>
+            </div>
           {% endif %}
         {% else %}
           <p class="text-muted mb-0">Equipamento não está locado no momento.</p>

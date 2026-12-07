@@ -18,6 +18,7 @@
             {% if d.custo_manutencao %}R$ {{ d.custo_manutencao|floatformat:2 }} registrados {{ d.no_periodo }}{% else %}nenhum custo registrado {{ d.no_periodo }}{% endif %}
           </td></tr>
           <tr><td>Receita recorrente (valor mensal dos contratos)</td><td><span class="badge bg-success-subtle text-success-emphasis border">existe</span> R$ {{ d.recorrente.valor|floatformat:2 }}/mês — é o valor contratado, não o faturado</td></tr>
+          <tr><td>Receita de impressão (lançamento mensal do PrintWay)</td><td><span class="badge bg-success-subtle text-success-emphasis border">existe</span> R$ {{ d.impressao.valor|floatformat:2 }} apurados {{ d.no_periodo }}</td></tr>
         </tbody>
       </table>
       <p class="small text-secondary mb-0">Próximo passo combinado: um cadastro de lançamentos mensais (receitas e despesas por categoria). Com ele, estes cards passam a mostrar os valores.</p>
@@ -47,6 +48,33 @@
         <tfoot><tr class="fw-semibold"><td>Total</td><td class="text-end">{{ d.recorrente.contratos }}</td><td class="text-end">R$ {{ d.recorrente.valor|floatformat:2 }}</td></tr></tfoot>
       </table></div>
       {% else %}<p class="text-secondary text-center py-3 mb-0">Nenhum contrato ativo nessa data.</p>{% endif %}
+    </div>
+  </div></div>
+</div>
+
+{# Receita de impressão (PrintWay) por mês apurado #}
+<div class="modal fade" id="m-impressao" tabindex="-1" aria-labelledby="m-impressao-titulo" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title" id="m-impressao-titulo">Receita de impressão — {{ d.rotulo }}</h5>
+      <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button></div>
+    <div class="modal-body">
+      <p class="small text-secondary">Soma dos lançamentos mensais do PrintWay (ver a aba Contratos → "Faturamento por impressão") com mês de referência dentro do período — faturamento de contrato por página, ou excedente sobre a franquia de um contrato de valor fixo.</p>
+      {% if d.impressao.linhas %}
+      <div class="table-responsive"><table class="table table-sm table-hover align-middle">
+        <thead><tr><th>Mês</th><th>Cliente</th><th>Contrato</th><th class="text-end">Valor</th></tr></thead>
+        <tbody>
+          {% for a in d.impressao.linhas %}
+          <tr>
+            <td>{{ a.mes_referencia|date:"m/Y" }}</td>
+            <td>{{ a.contrato.cliente|default:"Sem cliente" }}</td>
+            <td><a href="{% url 'contrato_detalhe' a.contrato.pk %}">{{ a.contrato.identificacao }}</a></td>
+            <td class="text-end">R$ {{ a.valor|floatformat:2 }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot><tr class="fw-semibold"><td colspan="3">Total</td><td class="text-end">R$ {{ d.impressao.valor|floatformat:2 }}</td></tr></tfoot>
+      </table></div>
+      {% else %}<p class="text-secondary text-center py-3 mb-0">Nenhum lançamento de impressão {{ d.no_periodo }}.</p>{% endif %}
     </div>
   </div></div>
 </div>

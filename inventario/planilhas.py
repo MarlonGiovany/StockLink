@@ -200,6 +200,7 @@ def dashboard_mensal(dados, cliente=None):
         ("Lucro operacional", "Indisponível — o sistema não tem despesas cadastradas"),
         ("Receita recorrente (valor mensal dos contratos ativos)", dados["recorrente"]["valor"]),
         ("Receita recorrente na véspera do período", dados["recorrente_anterior"]["valor"]),
+        ("Receita de impressão apurada no período (PrintWay)", dados["impressao"]["valor"]),
         ("Contratos ativos", dados["contratos_ativos"]),
         ("Novas contratações (contratos novos + aditivos com aumento)", dados["novas"]["quantidade"]),
         ("Contratos novos", dados["novas"]["contratos"]),
