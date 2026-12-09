@@ -790,3 +790,38 @@ class TentativaDeLogin(models.Model):
 
     def __str__(self):
         return f"{self.usuario} ({self.ip}) em {self.quando:%d/%m/%Y %H:%M}"
+
+
+class AcessoRegistrado(models.Model):
+    """Rastro de quem baixou um PDF de contrato/aditivo ou exportou uma
+    planilha com dado de cliente (LGPD).
+
+    Append-only: não existe tela para editar ou apagar um registro — só o
+    /admin/ para consultar, e só o Analista enxerga esse cadastro (ver
+    `SoAnalistaMixin` em inventario/admin.py).
+    """
+
+    class Acao(models.TextChoices):
+        CONTRATO_PDF = "CONTRATO_PDF", "PDF de contrato"
+        ADITIVO_PDF = "ADITIVO_PDF", "PDF de aditivo"
+        PLANILHA_MAQUINAS = "PLANILHA_MAQUINAS", "Planilha de máquinas locadas"
+        PLANILHA_EQUIPAMENTOS = "PLANILHA_EQUIPAMENTOS", "Planilha de equipamentos"
+        DASHBOARD_EXCEL = "DASHBOARD_EXCEL", "Planilha do dashboard gerencial"
+
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        related_name="acessos_registrados", verbose_name="Usuário",
+    )
+    acao = models.CharField("Ação", max_length=30, choices=Acao.choices)
+    descricao = models.CharField("Detalhe", max_length=200, blank=True)
+    ip = models.CharField("IP", max_length=45, blank=True)
+    quando = models.DateTimeField("Quando", default=timezone.now, db_index=True)
+
+    class Meta:
+        verbose_name = "acesso registrado"
+        verbose_name_plural = "acessos registrados"
+        ordering = ["-quando"]
+
+    def __str__(self):
+        usuario = self.usuario.get_username() if self.usuario else "—"
+        return f"{usuario} · {self.get_acao_display()} · {self.quando:%d/%m/%Y %H:%M}"

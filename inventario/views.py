@@ -24,6 +24,7 @@ from . import notificacoes
 from . import planilhas
 from . import tarefas_sso
 
+from .acesso import ip_do_pedido
 from .forms import (
     AditivoEdicaoForm,
     AditivoForm,
@@ -44,6 +45,7 @@ from .forms import (
     ValorEmLoteForm,
 )
 from .models import (
+    AcessoRegistrado,
     Aditivo,
     ApuracaoImpressao,
     Chamado,
@@ -1489,6 +1491,20 @@ def apuracao_impressao_excluir(request, pk):
 
 # ----- PDFs anexados (área restrita) -----
 
+def _registra_acesso(request, acao, descricao=""):
+    """Grava quem baixou um PDF ou exportou uma planilha com dado de cliente.
+
+    Rastro para a LGPD — quem acessou/exportou o quê (ver `AcessoRegistrado`).
+    Append-only: não existe tela para editar ou apagar isto.
+    """
+    AcessoRegistrado.objects.create(
+        usuario=request.user if request.user.is_authenticated else None,
+        acao=acao,
+        descricao=descricao[:200],
+        ip=ip_do_pedido(request),
+    )
+
+
 def _entregar_pdf(arquivo):
     """Devolve o PDF para abrir no navegador.
 
@@ -1511,6 +1527,7 @@ def _entregar_pdf(arquivo):
 @exige_area(VER_PDFS)
 def contrato_pdf(request, pk):
     contrato = get_object_or_404(Contrato, pk=pk)
+    _registra_acesso(request, AcessoRegistrado.Acao.CONTRATO_PDF, str(contrato))
     return _entregar_pdf(contrato.arquivo)
 
 
@@ -1518,6 +1535,7 @@ def contrato_pdf(request, pk):
 @exige_area(VER_PDFS)
 def aditivo_pdf(request, pk):
     aditivo = get_object_or_404(Aditivo, pk=pk)
+    _registra_acesso(request, AcessoRegistrado.Acao.ADITIVO_PDF, str(aditivo))
     return _entregar_pdf(aditivo.arquivo)
 
 
@@ -2243,6 +2261,10 @@ def planilha_maquinas_locadas(request):
     nome = "maquinas-locadas"
     if cliente:
         nome += "-" + slugify(cliente.nome)
+    _registra_acesso(
+        request, AcessoRegistrado.Acao.PLANILHA_MAQUINAS,
+        cliente.nome if cliente else "Todos os clientes",
+    )
     return _entrega_planilha(livro, nome)
 
 
@@ -2274,6 +2296,7 @@ def planilha_equipamentos(request):
         com_locacao=status == Equipamento.Status.LOCADO,
         com_contrato=pode_ver_contratos(request.user),
     )
+    _registra_acesso(request, AcessoRegistrado.Acao.PLANILHA_EQUIPAMENTOS, rotulos[status])
     return _entrega_planilha(livro, f"equipamentos-{slugify(rotulos[status])}")
 
 
@@ -2367,6 +2390,10 @@ def dashboard_excel(request):
         nome += f"-a-{_mes_texto(ate)}"
     if cliente:
         nome += "-" + slugify(cliente.nome)
+    descricao = f"{_mes_texto(de)}" + (f" a {_mes_texto(ate)}" if de != ate else "")
+    if cliente:
+        descricao += f" — {cliente.nome}"
+    _registra_acesso(request, AcessoRegistrado.Acao.DASHBOARD_EXCEL, descricao)
     return _entrega_planilha(planilhas.dashboard_mensal(dados, cliente), nome)
 
 

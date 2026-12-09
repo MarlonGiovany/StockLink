@@ -29,8 +29,8 @@ from django.utils import timezone
 from . import views
 from .forms import EquipamentoForm, ValorEmLoteForm
 from .models import (
-    Aditivo, ApuracaoImpressao, Chamado, Cliente, Contrato, Equipamento,
-    Locacao, Manutencao, Movimentacao, Produto,
+    AcessoRegistrado, Aditivo, ApuracaoImpressao, Chamado, Cliente, Contrato,
+    Equipamento, Locacao, Manutencao, Movimentacao, Produto,
 )
 
 # A função de classificação mora na migração 0009 (nome começa com dígito,
@@ -4538,3 +4538,87 @@ class ReceitaDeImpressaoNoDashboardTests(BaseLogada):
         resposta = self.client.get(reverse("dashboard") + "?mes=2026-11")
         self.assertContains(resposta, "Receita de impressão")
         self.assertContains(resposta, "R$ 850,00")
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class AcessoRegistradoTests(BaseComPerfis):
+    """Rastro de LGPD: quem baixou um PDF ou exportou uma planilha de cliente."""
+
+    def setUp(self):
+        super().setUp()
+        self.contrato = Contrato.objects.create(
+            numero="20", cliente=self.cliente, data_contrato="2026-08-01",
+            arquivo=_pdf("contrato-20.pdf"),
+        )
+        self.aditivo = Aditivo.objects.create(
+            contrato=self.contrato, numero=1, descricao="Manual",
+            data="2026-09-01", arquivo=_pdf("aditivo-1.pdf"),
+        )
+        # Como no sistema: a locação é que marca o equipamento como Locado.
+        Equipamento.objects.filter(numero_patrimonio__in=["1002", "1003"]).update(
+            status=Equipamento.Status.LOCADO
+        )
+
+    def test_abrir_pdf_de_contrato_registra_acesso(self):
+        self.client.get(reverse("contrato_pdf", args=[self.contrato.pk]))
+        registro = AcessoRegistrado.objects.get()
+        self.assertEqual(registro.usuario, self.user)
+        self.assertEqual(registro.acao, AcessoRegistrado.Acao.CONTRATO_PDF)
+        self.assertIn("RODOVIÁRIO", registro.descricao)
+        self.assertTrue(registro.ip)
+
+    def test_abrir_pdf_de_aditivo_registra_acesso(self):
+        self.client.get(reverse("aditivo_pdf", args=[self.aditivo.pk]))
+        registro = AcessoRegistrado.objects.get()
+        self.assertEqual(registro.acao, AcessoRegistrado.Acao.ADITIVO_PDF)
+        self.assertIn("Aditivo 1", registro.descricao)
+
+    def test_exportar_planilha_de_maquinas_locadas_registra_acesso(self):
+        self.client.get(reverse("planilha_maquinas_locadas"), {"cliente": self.cliente.pk})
+        registro = AcessoRegistrado.objects.get()
+        self.assertEqual(registro.acao, AcessoRegistrado.Acao.PLANILHA_MAQUINAS)
+        self.assertEqual(registro.descricao, "RODOVIÁRIO")
+
+    def test_exportar_planilha_de_maquinas_locadas_sem_filtro(self):
+        self.client.get(reverse("planilha_maquinas_locadas"))
+        registro = AcessoRegistrado.objects.get()
+        self.assertEqual(registro.descricao, "Todos os clientes")
+
+    def test_exportar_planilha_de_equipamentos_registra_acesso(self):
+        self.client.get(reverse("planilha_equipamentos"), {"status": "LOCADO"})
+        registro = AcessoRegistrado.objects.get()
+        self.assertEqual(registro.acao, AcessoRegistrado.Acao.PLANILHA_EQUIPAMENTOS)
+        self.assertEqual(registro.descricao, "Locado")
+
+    def test_exportar_dashboard_excel_registra_acesso(self):
+        self.client.get(reverse("dashboard_excel") + "?mes=2026-11")
+        registro = AcessoRegistrado.objects.get()
+        self.assertEqual(registro.acao, AcessoRegistrado.Acao.DASHBOARD_EXCEL)
+
+    def test_so_o_analista_ve_o_registro_no_admin(self):
+        AcessoRegistrado.objects.create(usuario=self.user, acao=AcessoRegistrado.Acao.CONTRATO_PDF)
+        lista = reverse("admin:inventario_acessoregistrado_changelist")
+        self.assertEqual(self.client.get(lista).status_code, 200)
+        self.client.force_login(self.outro_super)
+        self.assertEqual(self.client.get(lista).status_code, 403)
+
+    def test_ninguem_cria_edita_ou_apaga_pelo_admin(self):
+        registro = AcessoRegistrado.objects.create(
+            usuario=self.user, acao=AcessoRegistrado.Acao.CONTRATO_PDF,
+        )
+        # Nem o Analista: é só pra consulta.
+        self.assertEqual(
+            self.client.get(reverse("admin:inventario_acessoregistrado_add")).status_code, 403
+        )
+        # Com permissão de ver mas não de editar, o Django abre a ficha em
+        # modo só-leitura (200), sem botão de salvar — não é 403.
+        resposta = self.client.get(
+            reverse("admin:inventario_acessoregistrado_change", args=[registro.pk])
+        )
+        self.assertEqual(resposta.status_code, 200)
+        self.assertNotContains(resposta, 'name="_save"')
+        self.assertEqual(
+            self.client.get(
+                reverse("admin:inventario_acessoregistrado_delete", args=[registro.pk])
+            ).status_code, 403,
+        )
