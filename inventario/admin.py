@@ -13,6 +13,7 @@ from .forms import (
 )
 from .permissoes import eh_analista, pode_ver_contratos
 from .models import (
+    AcessoRegistrado,
     Aditivo,
     ApuracaoImpressao,
     Chamado,
@@ -288,3 +289,24 @@ class ChamadoAdmin(admin.ModelAdmin):
     @admin.display(description="Tempo")
     def duracao_texto(self, obj):
         return obj.duracao_texto
+
+
+# Rastro de LGPD (quem baixou PDF/planilha com dado de cliente). Só o
+# Analista vê, e ninguém cadastra, edita ou apaga pelo /admin/ — é
+# só para consulta (ver AcessoRegistrado em models.py).
+@admin.register(AcessoRegistrado)
+class AcessoRegistradoAdmin(SoAnalistaMixin, admin.ModelAdmin):
+    list_display = ("quando", "usuario", "acao", "descricao", "ip")
+    list_filter = ("acao",)
+    search_fields = ("usuario__username", "descricao", "ip")
+    date_hierarchy = "quando"
+    ordering = ("-quando",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
