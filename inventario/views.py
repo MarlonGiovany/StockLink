@@ -32,6 +32,7 @@ from .forms import (
     CancelamentoContratoForm,
     ChamadoAberturaForm,
     ChamadoAnexoForm,
+    ChamadoCancelamentoForm,
     ChamadoEdicaoForm,
     ChamadoEncerramentoForm,
     ClienteForm,
@@ -71,6 +72,7 @@ from .permissoes import (
     exige_area,
     exige_chamados,
     perfil_do_usuario,
+    pode_cancelar_chamado,
     pode_ver_chamados,
     pode_ver_contratos,
     usuario_analista,
@@ -1709,7 +1711,14 @@ def _chamados_filtrados(request, status_padrao=None):
         "equipamento", "equipamento__produto", "tecnico", "cliente",
         "aberto_por", "encerrado_por",
     )
-    if status:
+    if status == Chamado.Status.ENCERRADO:
+        # O atalho "Encerrados" traz também os cancelados — os dois já
+        # saíram do fluxo de atendimento, só o filtro exato da lista (o
+        # <select>) isola um cancelado se alguém quiser só eles.
+        chamados = chamados.filter(
+            status__in=[Chamado.Status.ENCERRADO, Chamado.Status.CANCELADO]
+        )
+    elif status:
         chamados = chamados.filter(status=status)
     if tecnico_id:
         chamados = chamados.filter(tecnico_id=tecnico_id)
@@ -1762,7 +1771,7 @@ def chamado_lista(request):
         "total": chamados.count(),
         "abertos": visiveis.filter(status=Chamado.Status.ABERTO).count(),
         "qtd_encerrados": visiveis.filter(
-            status=Chamado.Status.ENCERRADO
+            status__in=[Chamado.Status.ENCERRADO, Chamado.Status.CANCELADO]
         ).count(),
     }
     contexto.update(filtros)
@@ -1922,6 +1931,7 @@ def chamado_detalhe(request, pk):
     )
     _confere_chamado_visivel(request.user, chamado)
     pode_encerrar = request.user.has_perm("inventario.change_chamado")
+    pode_cancelar = pode_cancelar_chamado(request.user)
 
     if request.method == "POST":
         if not pode_encerrar:
@@ -1946,10 +1956,11 @@ def chamado_detalhe(request, pk):
                     "form": ChamadoEncerramentoForm(instance=chamado),
                     "anexo_form": anexo,
                     "pode_encerrar": pode_encerrar,
+                    "pode_cancelar": pode_cancelar,
                 },
             )
-        if chamado.encerrado:
-            messages.info(request, "Este chamado já está encerrado.")
+        if chamado.finalizado:
+            messages.info(request, "Este chamado já foi encerrado ou cancelado.")
             return redirect("chamado_detalhe", pk=chamado.pk)
         form = ChamadoEncerramentoForm(
             request.POST, request.FILES, instance=chamado
@@ -1975,9 +1986,44 @@ def chamado_detalhe(request, pk):
             "chamado": chamado,
             "form": form,
             "anexo_form": ChamadoAnexoForm(),
+            "cancelamento_form": ChamadoCancelamentoForm(),
             "pode_encerrar": pode_encerrar,
+            "pode_cancelar": pode_cancelar,
         },
     )
+
+
+@login_required
+@exige_chamados
+def chamado_cancelar(request, pk):
+    """Cancela o chamado — para quando não havia necessidade de atendimento.
+
+    Só o Analista e a Recepção cancelam (ver `pode_cancelar_chamado`); exige
+    motivo. Chamado já encerrado ou cancelado não pode ser cancelado de novo.
+    """
+    chamado = get_object_or_404(Chamado, pk=pk)
+    _confere_chamado_visivel(request.user, chamado)
+    if not pode_cancelar_chamado(request.user):
+        raise PermissionDenied
+    if request.method != "POST":
+        return redirect("chamado_detalhe", pk=chamado.pk)
+    if chamado.finalizado:
+        messages.info(request, "Este chamado já foi encerrado ou cancelado.")
+        return redirect("chamado_detalhe", pk=chamado.pk)
+
+    form = ChamadoCancelamentoForm(request.POST, instance=chamado)
+    if form.is_valid():
+        chamado = form.save(commit=False)
+        chamado.status = Chamado.Status.CANCELADO
+        chamado.cancelado_em = timezone.now()
+        chamado.cancelado_por = request.user
+        chamado.save()
+        messages.success(
+            request, f"Ordem de Serviço {chamado.numero_os} cancelada."
+        )
+    else:
+        messages.error(request, "Diga o motivo antes de cancelar o chamado.")
+    return redirect("chamado_detalhe", pk=chamado.pk)
 
 
 def _marca_chamados():
@@ -2202,17 +2248,21 @@ def chamado_historico(request):
     chamados, filtros = _chamados_filtrados(request)
     chamados = chamados.order_by("tecnico__username", "-aberto_em")
 
-    # Junta os chamados por técnico e vai somando o tempo dos encerrados
+    # Junta os chamados por técnico e vai somando o tempo dos encerrados.
+    # Cancelado não conta como aberto nem como encerrado — não teve
+    # atendimento de fato, só entra no total e na lista de chamados.
     resumo = {}
     for chamado in chamados:
         nome = chamado.tecnico.get_username() if chamado.tecnico else "— sem técnico —"
         dados = resumo.setdefault(nome, {
-            "total": 0, "abertos": 0, "encerrados": 0,
+            "total": 0, "abertos": 0, "encerrados": 0, "cancelados": 0,
             "segundos": 0.0, "chamados": [],
         })
         dados["total"] += 1
         dados["chamados"].append(chamado)
-        if chamado.encerrado:
+        if chamado.cancelado:
+            dados["cancelados"] += 1
+        elif chamado.encerrado:
             dados["encerrados"] += 1
             if chamado.duracao:
                 dados["segundos"] += chamado.duracao.total_seconds()
@@ -2233,6 +2283,7 @@ def chamado_historico(request):
             "total": dados["total"],
             "abertos": dados["abertos"],
             "encerrados": dados["encerrados"],
+            "cancelados": dados["cancelados"],
             "tempo_total": total_tempo,
             "tempo_medio": medio,
             "chamados": dados["chamados"],

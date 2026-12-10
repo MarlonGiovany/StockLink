@@ -122,6 +122,20 @@ def pode_ver_chamados(user):
     )
 
 
+def pode_cancelar_chamado(user):
+    """Só o Analista e quem está no grupo Recepção cancelam um chamado.
+
+    Superusuário "comum" (sem ser o Analista) e Técnico não entram aqui,
+    mesmo vendo/encerrando chamado — cancelar é decisão de quem atende a
+    recepção, não da área técnica.
+    """
+    if not user or not user.is_authenticated:
+        return False
+    if eh_analista(user):
+        return True
+    return user.groups.filter(name=GRUPO_RECEPCAO).exists()
+
+
 def exige_chamados(view):
     """Decorator de view: barra quem não pode ver chamados (403)."""
 

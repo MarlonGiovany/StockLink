@@ -970,6 +970,32 @@ class ChamadoEncerramentoForm(BootstrapFormMixin, forms.ModelForm):
         return dados
 
 
+class ChamadoCancelamentoForm(BootstrapFormMixin, forms.ModelForm):
+    """Cancela o chamado — para quando não havia necessidade de atendimento.
+
+    O motivo é obrigatório: fica gravado na ficha como justificativa de por
+    que a OS foi cancelada sem passar pela área técnica.
+    """
+
+    class Meta:
+        model = Chamado
+        fields = ["motivo_cancelamento"]
+        widgets = {
+            "motivo_cancelamento": forms.Textarea(
+                attrs={"rows": 3,
+                       "placeholder": "Por que este chamado não precisa de atendimento?"}
+            ),
+        }
+
+    def clean_motivo_cancelamento(self):
+        texto = (self.cleaned_data.get("motivo_cancelamento") or "").strip()
+        if not texto:
+            raise forms.ValidationError(
+                "Diga o motivo antes de cancelar o chamado."
+            )
+        return texto
+
+
 class ChamadoAnexoForm(BootstrapFormMixin, forms.ModelForm):
     """Anexa (ou troca) a OS digitalizada, inclusive depois do encerramento.
 

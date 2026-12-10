@@ -2431,6 +2431,101 @@ class ExclusaoDeChamadosTests(BaseComPerfis):
         self.assertGreater(novo.pk, ultimo)
 
 
+class CancelamentoDeChamadoTests(BaseComPerfis):
+    """Só o Analista e a Recepção cancelam um chamado, e com motivo."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = reverse("chamado_cancelar", args=[self.chamado.pk])
+
+    def cancela(self, usuario=None, **extra):
+        if usuario:
+            self.client.force_login(usuario)
+        dados = {"motivo_cancelamento": "Cliente resolveu sozinho."}
+        dados.update(extra)
+        return self.client.post(self.url, dados)
+
+    def test_analista_cancela(self):
+        resposta = self.cancela()
+        self.assertEqual(resposta.status_code, 302)
+        self.chamado.refresh_from_db()
+        self.assertTrue(self.chamado.cancelado)
+        self.assertEqual(self.chamado.motivo_cancelamento, "Cliente resolveu sozinho.")
+        self.assertEqual(self.chamado.cancelado_por, self.user)
+        self.assertIsNotNone(self.chamado.cancelado_em)
+
+    def test_recepcao_cancela(self):
+        self.cancela(usuario=self.recepcao)
+        self.chamado.refresh_from_db()
+        self.assertTrue(self.chamado.cancelado)
+        self.assertEqual(self.chamado.cancelado_por, self.recepcao)
+
+    def test_tecnico_nao_cancela(self):
+        resposta = self.cancela(usuario=self.tecnico)
+        self.assertEqual(resposta.status_code, 403)
+        self.chamado.refresh_from_db()
+        self.assertFalse(self.chamado.cancelado)
+
+    def test_superusuario_que_nao_e_o_analista_nao_cancela(self):
+        resposta = self.cancela(usuario=self.outro_super)
+        self.assertEqual(resposta.status_code, 403)
+
+    def test_motivo_e_obrigatorio(self):
+        resposta = self.cancela(motivo_cancelamento="")
+        self.assertEqual(resposta.status_code, 302)
+        self.chamado.refresh_from_db()
+        self.assertFalse(self.chamado.cancelado)
+
+    def test_nao_cancela_chamado_ja_encerrado(self):
+        self.chamado.status = Chamado.Status.ENCERRADO
+        self.chamado.encerrado_em = timezone.now()
+        self.chamado.realizado = "Teste."
+        self.chamado.save()
+        self.cancela()
+        self.chamado.refresh_from_db()
+        self.assertFalse(self.chamado.cancelado)
+        self.assertTrue(self.chamado.encerrado)
+
+    def test_nao_cancela_duas_vezes(self):
+        self.cancela()
+        self.cancela(motivo_cancelamento="Outro motivo.")
+        self.chamado.refresh_from_db()
+        self.assertEqual(self.chamado.motivo_cancelamento, "Cliente resolveu sozinho.")
+
+    def test_cancelado_nao_fica_atrasado_nem_em_painel(self):
+        from .views import _painel_dados
+
+        Chamado.objects.filter(pk=self.chamado.pk).update(
+            aberto_em=timezone.now() - timedelta(hours=48)
+        )
+        self.chamado.refresh_from_db()
+        self.assertTrue(self.chamado.atrasado)
+        self.cancela()
+        self.chamado.refresh_from_db()
+        self.assertFalse(self.chamado.atrasado)
+        painel = _painel_dados()
+        self.assertNotIn(
+            self.chamado.pk, [c.pk for c in painel["chamados"]]
+        )
+
+    def test_cancelado_entra_junto_dos_encerrados_na_lista(self):
+        self.cancela()
+        resposta = self.client.get(reverse("chamado_lista"), {"status": "ENCERRADO"})
+        self.assertIn(self.chamado.pk, [c.pk for c in resposta.context["chamados"]])
+
+    def test_cancelado_nao_entra_no_sla_do_dashboard(self):
+        from .dashboard import montar
+
+        self.cancela()
+        hoje = timezone.localdate()
+        painel = montar((hoje.year, hoje.month), (hoje.year, hoje.month))
+        ids = [
+            linha["chamado"].pk
+            for linha in painel["sla"]["encerrados"] + painel["sla"]["em_aberto"]
+        ]
+        self.assertNotIn(self.chamado.pk, ids)
+
+
 class ContagemDeMaquinasPorClienteTests(BaseLogada):
     """A lista de clientes mostra quantas máquinas cada um tem locadas hoje."""
 

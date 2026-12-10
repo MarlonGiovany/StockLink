@@ -77,6 +77,9 @@
         <span class="badge bg-body-secondary text-body border">{{ linha.total }} chamado{{ linha.total|pluralize }}</span>
         <span class="badge" style="background:#DC2626;">{{ linha.abertos }} aberto{{ linha.abertos|pluralize }}</span>
         <span class="badge" style="background:#16A34A;">{{ linha.encerrados }} encerrado{{ linha.encerrados|pluralize }}</span>
+        {% if linha.cancelados %}
+          <span class="badge bg-body-secondary text-body border">{{ linha.cancelados }} cancelado{{ linha.cancelados|pluralize }}</span>
+        {% endif %}
         <span class="badge bg-body-secondary text-body border">tempo total: {{ linha.tempo_total }}</span>
         <span class="badge bg-body-secondary text-body border">média: {{ linha.tempo_medio }}</span>
       </div>
@@ -112,7 +115,9 @@
           <td class="cel-abertura text-nowrap" data-label="Dia">{{ c.aberto_em|date:"d/m/Y" }}</td>
           <td class="cel-status text-nowrap" data-label="Abertura">{{ c.aberto_em|date:"H:i" }}</td>
           <td class="cel-tempo text-nowrap" data-label="Encerramento">
-            {% if c.encerrado %}
+            {% if c.cancelado %}
+              <span class="badge bg-body-secondary text-body border">cancelado</span>
+            {% elif c.encerrado %}
               {{ c.encerrado_em|date:"H:i" }}
               {% if c.encerrado_em|date:"d/m/Y" != c.aberto_em|date:"d/m/Y" %}
                 <span class="small text-muted">({{ c.encerrado_em|date:"d/m" }})</span>
@@ -122,14 +127,18 @@
             {% endif %}
           </td>
           <td class="cel-tempo text-nowrap" data-label="Tempo">
-            {% if c.encerrado %}{{ c.duracao_texto }}{% else %}
+            {% if c.cancelado %}
+              <span class="text-muted">—</span>
+            {% elif c.encerrado %}{{ c.duracao_texto }}{% else %}
               <span class="text-muted">há {{ c.tempo_aberto_texto }}</span>
             {% endif %}
           </td>
           <td class="cel-cliente" data-label="Cliente">{% if c.cliente %}{{ c.cliente|truncatechars:28 }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
           <td class="cel-maquina text-nowrap" data-label="Máquina">INF-{{ c.equipamento.numero_patrimonio }}</td>
-          <td class="cel-desc" data-label="{% if c.encerrado %}O que foi feito{% else %}O que deve ser feito{% endif %}">
-            {% if c.encerrado %}
+          <td class="cel-desc" data-label="{% if c.cancelado %}Motivo do cancelamento{% elif c.encerrado %}O que foi feito{% else %}O que deve ser feito{% endif %}">
+            {% if c.cancelado %}
+              <span class="text-muted">{{ c.motivo_cancelamento|truncatechars:60 }}</span>
+            {% elif c.encerrado %}
               {{ c.realizado|truncatechars:60 }}
             {% else %}
               <span class="text-muted">{{ c.descricao|truncatechars:60 }}</span>

@@ -282,7 +282,10 @@ class ChamadoAdmin(admin.ModelAdmin):
     )
     date_hierarchy = "aberto_em"
     # As duas pontas do tempo são gravadas pelo sistema — ninguém digita
-    readonly_fields = ("aberto_em", "aberto_por", "encerrado_em", "encerrado_por")
+    readonly_fields = (
+        "aberto_em", "aberto_por", "encerrado_em", "encerrado_por",
+        "cancelado_em", "cancelado_por",
+    )
     form = form_com_arquivo_protegido("arquivo_os", "chamado_arquivo")
     formfield_overrides = ARQUIVO_PROTEGIDO
 

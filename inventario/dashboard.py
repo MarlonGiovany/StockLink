@@ -399,7 +399,11 @@ def movimentacao_equipamentos(locacoes, inicio, fim):
 # ----- Chamados (SLA) -----
 
 def _chamados(cliente=None):
-    qs = Chamado.objects.select_related("cliente", "equipamento", "tecnico")
+    # Cancelado não teve atendimento de fato — fora do SLA e do Dashboard.
+    qs = (
+        Chamado.objects.select_related("cliente", "equipamento", "tecnico")
+        .exclude(status=Chamado.Status.CANCELADO)
+    )
     if cliente:
         qs = qs.filter(cliente=cliente)
     return qs
