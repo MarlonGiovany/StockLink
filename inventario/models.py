@@ -613,6 +613,7 @@ class Chamado(models.Model):
     class Status(models.TextChoices):
         ABERTO = "ABERTO", "Aberto"
         ENCERRADO = "ENCERRADO", "Encerrado"
+        CANCELADO = "CANCELADO", "Cancelado"
 
     class Prioridade(models.TextChoices):
         URGENTE = "URGENTE", "Urgente"
@@ -686,6 +687,16 @@ class Chamado(models.Model):
         related_name="chamados_encerrados", verbose_name="Encerrado por",
     )
 
+    # Cancelamento: chamado que não precisava de atendimento. Só o Analista e
+    # a Recepção cancelam (ver `pode_cancelar_chamado` em permissoes.py); o
+    # motivo é obrigatório e fica gravado na ficha.
+    motivo_cancelamento = models.TextField("Motivo do cancelamento", blank=True)
+    cancelado_em = models.DateTimeField("Cancelado em", null=True, blank=True)
+    cancelado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="chamados_cancelados", verbose_name="Cancelado por",
+    )
+
     class Meta:
         verbose_name = "Chamado"
         verbose_name_plural = "Chamados"
@@ -704,13 +715,22 @@ class Chamado(models.Model):
         return self.status == self.Status.ENCERRADO
 
     @property
+    def cancelado(self):
+        return self.status == self.Status.CANCELADO
+
+    @property
+    def finalizado(self):
+        """Encerrado ou cancelado — não está mais em aberto."""
+        return self.status != self.Status.ABERTO
+
+    @property
     def atrasado(self):
         """Aberto há mais de 24h e ainda sem encerramento.
 
         É o que dispara a sirene do painel e deixa o cartão piscando: numa
         TV transmitindo o painel o dia inteiro, é o que faz alguém olhar.
         """
-        if self.encerrado or not self.aberto_em:
+        if self.finalizado or not self.aberto_em:
             return False
         return timezone.now() - self.aberto_em >= timedelta(
             hours=self.HORAS_ATE_ATRASO
@@ -769,7 +789,7 @@ class Chamado(models.Model):
     @property
     def tempo_aberto(self):
         """Há quanto tempo o chamado está aberto (para o painel da área técnica)."""
-        if self.encerrado or not self.aberto_em:
+        if self.finalizado or not self.aberto_em:
             return None
         return timezone.now() - self.aberto_em
 

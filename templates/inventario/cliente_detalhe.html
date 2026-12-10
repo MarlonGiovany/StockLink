@@ -75,7 +75,7 @@
         <td class="text-nowrap">{{ c.aberto_em|date:"d/m/Y H:i" }}</td>
         <td>INF-{{ c.equipamento.numero_patrimonio }}</td>
         <td>{% if c.tecnico %}{{ c.tecnico.get_username }}{% else %}—{% endif %}</td>
-        <td>{% if c.encerrado %}<span class="badge" style="background:#16A34A;">Encerrado</span>{% else %}<span class="badge" style="background:#DC2626;">Aberto</span>{% endif %}</td>
+        <td>{% if c.cancelado %}<span class="badge bg-body-secondary text-body border">Cancelado</span>{% elif c.encerrado %}<span class="badge" style="background:#16A34A;">Encerrado</span>{% else %}<span class="badge" style="background:#DC2626;">Aberto</span>{% endif %}</td>
       </tr>
       {% empty %}
       <tr><td colspan="5" class="text-center text-muted py-3">Nenhum chamado para este cliente.</td></tr>

@@ -8,7 +8,7 @@
   <div class="d-flex justify-content-between align-items-start gap-2 col-12 col-lg-auto">
   <div>
     <h4 class="mb-0">
-      {% if status == "ENCERRADO" %}Chamados encerrados
+      {% if status == "ENCERRADO" %}Chamados encerrados e cancelados
       {% elif status == "ABERTO" %}Chamados em aberto
       {% else %}Painel de chamados{% endif %}
       <span class="text-muted fs-6">({{ total }})</span>
@@ -169,10 +169,10 @@
             style="--cor-alerta: {{ c.alerta.cor }};"
             data-url="{% url 'chamado_detalhe' c.pk %}">
           {% if pode_excluir %}
-            <td class="cel-sel"><label class="d-flex align-items-center gap-2 mb-0">
+            <td class="cel-sel">{% if c.encerrado %}<label class="d-flex align-items-center gap-2 mb-0">
               <input type="checkbox" class="form-check-input mt-0 marca-excluir" name="chamados" value="{{ c.pk }}">
               <span class="d-lg-none small text-muted">Selecionar para excluir</span>
-            </label></td>
+            </label>{% endif %}</td>
           {% endif %}
           <td class="cel-os fw-bold text-nowrap">
             <span class="d-lg-none text-muted fw-normal small">OS</span> {{ c.numero_os }}
@@ -200,7 +200,10 @@
           </td>
           <td class="cel-tecnico" data-label="Técnico">{% if c.tecnico %}{{ c.tecnico.get_username }}{% else %}—{% endif %}</td>
           <td class="cel-status text-nowrap" data-label="Status">
-            {% if c.encerrado %}
+            {% if c.cancelado %}
+              <span class="badge bg-body-secondary text-body border">Cancelado</span><br>
+              <span class="text-muted small">{{ c.cancelado_em|date:"d/m/Y H:i" }}</span>
+            {% elif c.encerrado %}
               <span class="badge" style="background:#16A34A;">Encerrado</span><br>
               <span class="text-muted small">{{ c.encerrado_em|date:"d/m/Y H:i" }}</span>
             {% else %}
@@ -208,7 +211,9 @@
             {% endif %}
           </td>
           <td class="cel-tempo secundario text-nowrap" data-label="Tempo">
-            {% if c.encerrado %}
+            {% if c.cancelado %}
+              <span class="text-muted">—</span>
+            {% elif c.encerrado %}
               {{ c.duracao_texto }}
             {% else %}
               <span class="text-muted">há {{ c.tempo_aberto_texto }}</span>

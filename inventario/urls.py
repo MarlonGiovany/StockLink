@@ -83,4 +83,6 @@ urlpatterns = [
          name="chamado_imprimir"),
     path("chamados/<int:pk>/arquivo/", views.chamado_arquivo,
          name="chamado_arquivo"),
+    path("chamados/<int:pk>/cancelar/", views.chamado_cancelar,
+         name="chamado_cancelar"),
 ]
