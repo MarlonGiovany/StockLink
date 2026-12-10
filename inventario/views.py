@@ -144,7 +144,13 @@ def _equipamentos_filtrados(request):
     produto_param = request.GET.get("produto", "").strip()
     cliente_param = request.GET.get("cliente", "").strip()
 
-    equipamentos = Equipamento.objects.select_related("produto")
+    # qtd_manutencoes evita uma consulta por máquina na lista (nivel_problema
+    # usa o valor anotado quando ele vem pronto daqui). distinct=True é
+    # obrigatório: sem ele, o filtro por cliente mais abaixo (que junta
+    # locações) multiplicaria a contagem de manutenções.
+    equipamentos = Equipamento.objects.select_related("produto").annotate(
+        qtd_manutencoes=Count("manutencoes", distinct=True)
+    )
     produto_atual = None
     if produto_param == "sem":
         equipamentos = equipamentos.filter(produto__isnull=True)

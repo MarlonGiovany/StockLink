@@ -162,8 +162,14 @@ class Equipamento(models.Model):
         Quanto mais manutenções, mais problemático o equipamento.
 
         🟢 até 2 manutenções · 🟡 3ª · 🟠 4ª · 🔴 5ª ou mais
+
+        `qtd_manutencoes` evita uma consulta por máquina quando a tela já
+        anotou isso na consulta principal (ver `_equipamentos_filtrados` em
+        views.py); sem ela (ex.: ficha de uma máquina só), conta na hora.
         """
-        n = self.manutencoes.count()
+        n = getattr(self, "qtd_manutencoes", None)
+        if n is None:
+            n = self.manutencoes.count()
         if n <= 2:
             cor, rotulo, nivel = "#16A34A", "Tranquilo", 1      # verde
         elif n == 3:
