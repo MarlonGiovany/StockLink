@@ -35,7 +35,7 @@ from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from django.db.models import Q, Sum
+from django.db.models import Sum
 from django.utils import timezone
 
 from .models import (
@@ -200,29 +200,36 @@ def receita_recorrente(contratos, dia):
     }
 
 
-def receita_impressao(contratos, inicio, fim):
+def _apuracoes(contratos, inicio, fim):
+    """Carrega do banco, de uma vez, tudo que algum `receita_impressao` do
+    painel vai precisar — quem chama recorta por sub-período em memória."""
+    ids = [c.pk for c in contratos]
+    return list(
+        ApuracaoImpressao.objects.filter(
+            contrato_id__in=ids, mes_referencia__gte=inicio, mes_referencia__lte=fim,
+        ).select_related("contrato", "contrato__cliente")
+    )
+
+
+def receita_impressao(apuracoes, inicio, fim):
     """Soma do que o PrintWay apurou nos meses do período, por contrato.
 
     Diferente da receita recorrente (uma foto no fim do período), esse valor
     é a soma de tudo o que foi lançado (ver `ApuracaoImpressao`) com mês de
     referência dentro de `inicio`–`fim` — porque varia mês a mês, não é um
-    "valor mensal atual" para tirar foto.
+    "valor mensal atual" para tirar foto. `apuracoes` já vem carregado do
+    banco (ver `_apuracoes`); aqui só filtra pelo sub-período e soma.
     """
-    ids = [c.pk for c in contratos]
-    apuracoes = list(
-        ApuracaoImpressao.objects.filter(
-            contrato_id__in=ids, mes_referencia__gte=inicio, mes_referencia__lte=fim,
-        ).select_related("contrato", "contrato__cliente")
-    )
+    relevantes = [a for a in apuracoes if inicio <= a.mes_referencia <= fim]
     por_cliente = defaultdict(lambda: ZERO)
     total = ZERO
-    for a in apuracoes:
+    for a in relevantes:
         nome = _nome_cliente(a.contrato)
         por_cliente[nome] += a.valor
         total += a.valor
     return {
         "valor": total,
-        "linhas": sorted(apuracoes, key=lambda a: (a.mes_referencia, _nome_cliente(a.contrato))),
+        "linhas": sorted(relevantes, key=lambda a: (a.mes_referencia, _nome_cliente(a.contrato))),
         "por_cliente": sorted(
             ({"cliente": nome, "valor": valor} for nome, valor in por_cliente.items()),
             key=lambda linha: (-linha["valor"], linha["cliente"]),
@@ -399,14 +406,18 @@ def movimentacao_equipamentos(locacoes, inicio, fim):
 # ----- Chamados (SLA) -----
 
 def _chamados(cliente=None):
-    # Cancelado não teve atendimento de fato — fora do SLA e do Dashboard.
+    """Carrega do banco, de uma vez, todos os chamados do painel — quem
+    chama recorta por sub-período em memória (ver `sla`).
+
+    Cancelado não teve atendimento de fato — fora do SLA e do Dashboard.
+    """
     qs = (
         Chamado.objects.select_related("cliente", "equipamento", "tecnico")
         .exclude(status=Chamado.Status.CANCELADO)
     )
     if cliente:
         qs = qs.filter(cliente=cliente)
-    return qs
+    return list(qs)
 
 
 def _linha_chamado(ch, tempo):
@@ -424,24 +435,27 @@ def _linha_chamado(ch, tempo):
     }
 
 
-def sla(chamados_qs, inicio_dia, fim_dia, hoje=None):
+def sla(chamados, inicio_dia, fim_dia, hoje=None):
+    """`chamados` já vem carregado do banco (ver `_chamados`); aqui só
+    filtra pelo sub-período em memória, sem consultar o banco de novo."""
     inicio, fim = _intervalo_horas(inicio_dia, fim_dia, hoje)
     prazo = timedelta(hours=Chamado.HORAS_ATE_ATRASO)
 
     encerrados = [
         _linha_chamado(ch, ch.encerrado_em - ch.aberto_em)
-        for ch in chamados_qs.filter(
-            status=Chamado.Status.ENCERRADO,
-            encerrado_em__gte=inicio, encerrado_em__lt=fim,
-        )
+        for ch in chamados
+        if ch.status == Chamado.Status.ENCERRADO
+        and ch.encerrado_em is not None
+        and inicio <= ch.encerrado_em < fim
     ]
     # Em aberto no fim do período: abertos antes do corte e ainda não
     # encerrados naquele momento (podem ter sido encerrados depois).
     em_aberto = [
         _linha_chamado(ch, fim - ch.aberto_em)
-        for ch in chamados_qs.filter(aberto_em__lt=fim).filter(
-            Q(encerrado_em__isnull=True) | Q(encerrado_em__gte=fim)
-        ).exclude(status=Chamado.Status.ENCERRADO, encerrado_em__isnull=True)
+        for ch in chamados
+        if ch.aberto_em < fim
+        and (ch.encerrado_em is None or ch.encerrado_em >= fim)
+        and not (ch.status == Chamado.Status.ENCERRADO and ch.encerrado_em is None)
     ]
     encerrados.sort(key=lambda linha: linha["encerrado_em"])
     em_aberto.sort(key=lambda linha: -linha["tempo"])
@@ -486,17 +500,21 @@ def montar(de, ate=None, cliente=None, hoje=None):
     # A foto de comparação é a véspera do início do período
     ref_inicio = inicio - timedelta(days=1)
     meses = meses_entre(de, ate)
+    # Gráficos: os meses do período; com um mês só, os 12 meses até ele
+    meses_grafico = meses if len(meses) > 1 else ultimos_meses(*ate)
+    inicio_grafico = min(inicio, primeiro_dia(*meses_grafico[0]))
 
     locacoes = list(_locacoes(cliente))
     contratos = _contratos(cliente)
-    chamados_qs = _chamados(cliente)
+    chamados = _chamados(cliente)
+    apuracoes = _apuracoes(contratos, inicio_grafico, fim)
 
     recorrente = receita_recorrente(contratos, referencia)
     recorrente_anterior = receita_recorrente(contratos, ref_inicio)
-    impressao = receita_impressao(contratos, inicio, fim)
+    impressao = receita_impressao(apuracoes, inicio, fim)
     movimento_comercial = contratacoes_e_perdas(contratos, locacoes, inicio, fim)
     movimentos = movimentacao_equipamentos(locacoes, inicio, fim)
-    indicador_sla = sla(chamados_qs, inicio, fim, hoje)
+    indicador_sla = sla(chamados, inicio, fim, hoje)
     maquinas_sem_contrato = sum(
         1 for loc in locacoes if not loc.contrato_id and vigente_em(loc, referencia)
     )
@@ -507,19 +525,17 @@ def montar(de, ate=None, cliente=None, hoje=None):
         manutencoes = manutencoes.filter(equipamento__locacoes__cliente=cliente).distinct()
     custo_manutencao = manutencoes.aggregate(total=Sum("custo"))["total"]
 
-    # Gráficos: os meses do período; com um mês só, os 12 meses até ele
-    meses_grafico = meses if len(meses) > 1 else ultimos_meses(*ate)
     serie = []
     for a, m in meses_grafico:
         if primeiro_dia(a, m) > hoje:
             continue
         ini_mes, fim_mes = primeiro_dia(a, m), ultimo_dia(a, m)
-        sla_mes = sla(chamados_qs, ini_mes, fim_mes, hoje)
+        sla_mes = sla(chamados, ini_mes, fim_mes, hoje)
         comercial_mes = contratacoes_e_perdas(contratos, locacoes, ini_mes, fim_mes)
         serie.append({
             "rotulo": f"{MESES_CURTOS[m - 1]}/{str(a)[2:]}",
             "recorrente": float(receita_recorrente(contratos, min(fim_mes, hoje))["valor"]),
-            "impressao": float(receita_impressao(contratos, ini_mes, fim_mes)["valor"]),
+            "impressao": float(receita_impressao(apuracoes, ini_mes, fim_mes)["valor"]),
             "nova": float(comercial_mes["novas"]["valor"]),
             "perdida": float(comercial_mes["perdas"]["valor"]),
             "media_horas": (
