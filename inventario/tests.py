@@ -4193,6 +4193,24 @@ class DashboardGerencialTests(BaseLogada):
         comum.user_permissions.add(Permission.objects.get(codename="ver_dashboard"))
         self.assertEqual(self.client.get(reverse("dashboard")).status_code, 200)
 
+    def test_numero_de_consultas_nao_cresce_com_os_meses_do_grafico(self):
+        """Contratos, locações, chamados e apurações são carregados uma vez
+        só e recortados em memória por mês — não uma consulta por mês do
+        gráfico. Um período de 1 mês mostra 12 meses no gráfico (volta no
+        tempo); um de 3 meses mostra só os 3 — teria consultas diferentes se
+        ainda dependesse do número de meses do gráfico."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        with CaptureQueriesContext(connection) as grafico_de_12_meses:
+            self.painel.montar((2026, 11), hoje=self.hoje)
+        with CaptureQueriesContext(connection) as grafico_de_3_meses:
+            self.painel.montar((2026, 1), (2026, 3), hoje=self.hoje)
+        self.assertEqual(
+            len(grafico_de_12_meses.captured_queries),
+            len(grafico_de_3_meses.captured_queries),
+        )
+
 
 class PerfilFinanceiroTests(BaseLogada):
     """Financeiro: contratos, dashboard, clientes e fornecedores; equipamento
