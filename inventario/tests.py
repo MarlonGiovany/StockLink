@@ -3152,6 +3152,38 @@ class ExcelDaListaDeEquipamentosTests(BaseComPerfis):
         linhas = self.linhas(self.baixa(produto=self.impressora.pk, status="LOCADO", q="samsung"))
         self.assertEqual([l[0] for l in linhas[1:]], ["INF-1003"])
 
+    def test_botao_aparece_so_com_produto_escolhido_mesmo_sem_situacao(self):
+        url = reverse("equipamento_lista")
+        resposta = self.client.get(url, {"produto": self.impressora.pk})
+        self.assertContains(resposta, "Baixar Excel")
+        self.assertContains(
+            resposta,
+            f'{reverse("planilha_equipamentos")}?produto={self.impressora.pk}',
+        )
+
+    def test_produto_escolhido_sem_situacao_baixa_todas_as_situacoes(self):
+        """Pedido: ter em Excel todas as impressoras já cadastradas."""
+        Equipamento.objects.create(
+            produto=self.impressora, marca="BROTHER", modelo="DCP-L2540",
+            numero_patrimonio="1005", status=Equipamento.Status.DISPONIVEL,
+        )
+        linhas = self.linhas(self.baixa(produto=self.impressora.pk))
+        self.assertEqual(
+            sorted(l[0] for l in linhas[1:]), ["INF-1002", "INF-1003", "INF-1005"]
+        )
+        cab = linhas[0]
+        self.assertIn("Status", cab)
+        self.assertIn("Cliente", cab)  # com_locacao: mistura status, inclui locação
+
+    def test_produto_sem_maquina_cadastrada_nao_baixa(self):
+        scanner = Produto.objects.get(nome="Scanner")
+        resposta = self.baixa(produto=scanner.pk)
+        self.assertEqual(resposta.status_code, 302)
+
+    def test_sem_situacao_e_sem_produto_especifico_nao_baixa(self):
+        resposta = self.baixa(produto="todos")
+        self.assertEqual(resposta.status_code, 302)
+
     def test_vazio_avisa_e_nao_gera_arquivo(self):
         resposta = self.baixa(produto="todos", status="MANUTENCAO")
         self.assertEqual(resposta.status_code, 302)

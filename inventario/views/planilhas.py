@@ -41,29 +41,41 @@ def planilha_maquinas_locadas(request):
 def planilha_equipamentos(request):
     """O "Baixar Excel" da lista de equipamentos: o mesmo recorte da tela.
 
-    Só existe com uma situação escolhida (Disponível, Locado, Em manutenção
-    ou Baixado). Se o filtro não trouxer nenhuma máquina, volta para a tela
+    Precisa de uma situação escolhida (Disponível, Locado, Em manutenção ou
+    Baixado) OU de um produto específico escolhido (ex.: só Impressora) — daí
+    sai tudo que já foi cadastrado daquele produto, qualquer situação. Com
+    "Todos os produtos" e nenhuma situação, não dá: a planilha ficaria sem
+    filtro nenhum. Se o filtro não trouxer nenhuma máquina, volta para a tela
     avisando, em vez de entregar uma planilha vazia.
     """
     equipamentos, filtros = _equipamentos_filtrados(request)
     status = filtros["status_atual"]
+    produto_atual = filtros["produto_atual"]
     rotulos = dict(Equipamento.Status.choices)
     voltar = f"{reverse('equipamento_lista')}?{request.GET.urlencode()}"
-    if status not in rotulos:
-        messages.info(request, "Escolha uma situação para baixar o Excel.")
+
+    if status in rotulos:
+        titulo = rotulos[status]
+        descricao_vazio = f"com a situação {titulo}"
+    elif produto_atual:
+        titulo = produto_atual.nome
+        descricao_vazio = f"do produto {titulo}"
+    else:
+        messages.info(request, "Escolha uma situação ou um produto para baixar o Excel.")
         return redirect(voltar)
+
     if not equipamentos.exists():
         messages.info(
             request,
-            f"Nenhum equipamento com a situação {rotulos[status]} neste filtro. "
+            f"Nenhum equipamento {descricao_vazio} neste filtro. "
             f"Nenhum arquivo foi gerado.",
         )
         return redirect(voltar)
 
     livro = planilhas_excel.equipamentos(
-        equipamentos, titulo=rotulos[status],
-        com_locacao=status == Equipamento.Status.LOCADO,
+        equipamentos, titulo=titulo,
+        com_locacao=status in (Equipamento.Status.LOCADO, ""),
         com_contrato=pode_ver_contratos(request.user),
     )
-    _registra_acesso(request, AcessoRegistrado.Acao.PLANILHA_EQUIPAMENTOS, rotulos[status])
-    return _entrega_planilha(livro, f"equipamentos-{slugify(rotulos[status])}")
+    _registra_acesso(request, AcessoRegistrado.Acao.PLANILHA_EQUIPAMENTOS, titulo)
+    return _entrega_planilha(livro, f"equipamentos-{slugify(titulo)}")
