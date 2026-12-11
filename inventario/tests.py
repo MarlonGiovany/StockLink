@@ -975,6 +975,31 @@ class ContagemDeMaquinasDoContratoTests(BaseLogada):
         self.assertEqual(por_numero["77"], 1)
 
 
+class OrdemDaListaDeContratosTests(BaseLogada):
+    """A lista de Contratos abre em ordem alfabética por cliente."""
+
+    def setUp(self):
+        super().setUp()
+        self.zeta = Cliente.objects.create(nome="ZETA")
+        self.alfa = Cliente.objects.create(nome="ALFA")
+        Contrato.objects.create(numero="1", cliente=self.zeta, data_contrato="2026-01-01")
+        Contrato.objects.create(numero="2", cliente=self.alfa, data_contrato="2026-06-01")
+
+    def test_sem_escolher_ordem_vem_de_a_a_z_por_cliente(self):
+        resposta = self.client.get(reverse("contrato_lista"))
+        self.assertEqual(resposta.context["ordenar"], "cliente_asc")
+        clientes = [str(c.cliente) for c in resposta.context["contratos"]]
+        self.assertEqual(clientes, ["ALFA", "ZETA"])
+
+    def test_outras_ordens_continuam_disponiveis(self):
+        resposta = self.client.get(reverse("contrato_lista"), {"ordenar": "data_asc"})
+        numeros = [c.numero for c in resposta.context["contratos"]]
+        self.assertEqual(numeros, ["1", "2"])
+        resposta = self.client.get(reverse("contrato_lista"), {"ordenar": "data_desc"})
+        numeros = [c.numero for c in resposta.context["contratos"]]
+        self.assertEqual(numeros, ["2", "1"])
+
+
 class BaseComChamado(BaseLogada):
     """Um cliente com máquina locada e um chamado aberto para ela."""
 
