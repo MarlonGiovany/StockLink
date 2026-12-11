@@ -45,7 +45,7 @@ def contrato_lista(request):
     # Duas abas na mesma tela: "ativos" (padrão) e "cancelados".
     aba = "cancelados" if request.GET.get("aba") == "cancelados" else "ativos"
     termo = request.GET.get("q", "").strip()
-    ordenar = request.GET.get("ordenar", "data_desc")
+    ordenar = request.GET.get("ordenar", "cliente_asc")
     de = request.GET.get("de", "").strip()
     ate = request.GET.get("ate", "").strip()
 
@@ -74,7 +74,7 @@ def contrato_lista(request):
     if ate:
         contratos = contratos.filter(data_contrato__lte=ate)
 
-    campo = ORDENS_CONTRATO.get(ordenar, ORDENS_CONTRATO["data_desc"])[0]
+    campo = ORDENS_CONTRATO.get(ordenar, ORDENS_CONTRATO["cliente_asc"])[0]
     contratos = list(contratos.order_by(campo, "-id"))
 
     contexto = {
