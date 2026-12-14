@@ -162,7 +162,10 @@ class EquipamentoMaiusculasMixin:
     """Textos do equipamento em maiúsculas, na tela do sistema e no /admin/.
 
     O maiusculas.js converte enquanto se digita ou cola; aqui é a garantia
-    do servidor, que vale mesmo sem JavaScript.
+    do servidor, que vale mesmo sem JavaScript. O autocapitalize é para o
+    teclado virtual do celular: lá a composição por palavra só avisa o
+    JavaScript no fim da palavra, então sem isto o campo parecia minúsculo
+    enquanto se digitava, como se o Caps não estivesse ativo.
     """
 
     def __init__(self, *args, **kwargs):
@@ -170,6 +173,7 @@ class EquipamentoMaiusculasMixin:
         for nome in Equipamento.CAMPOS_MAIUSCULOS:
             if nome in self.fields:
                 self.fields[nome].widget.attrs["data-maiusculas"] = ""
+                self.fields[nome].widget.attrs["autocapitalize"] = "characters"
 
     def clean(self):
         dados = super().clean()
