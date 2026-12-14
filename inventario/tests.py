@@ -3616,6 +3616,9 @@ class EquipamentoEmMaiusculasTests(BaseLogada):
         self.assertContains(resposta, "maiusculas.js")
         self.assertContains(resposta, "data-maiusculas",
                             count=len(Equipamento.CAMPOS_MAIUSCULOS))
+        # No celular, o teclado já nasce em maiúsculas nesses campos.
+        self.assertContains(resposta, 'autocapitalize="characters"',
+                            count=len(Equipamento.CAMPOS_MAIUSCULOS))
 
     def test_so_trocar_a_caixa_nao_vira_mudanca_de_lugar(self):
         Equipamento.objects.filter(pk=self.maquina.pk).update(
