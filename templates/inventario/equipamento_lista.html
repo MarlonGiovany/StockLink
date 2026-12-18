@@ -42,8 +42,6 @@
   <div class="col-md-2">
     <button class="btn btn-primary w-100">Filtrar</button>
   </div>
-  {# Com uma situação escolhida, ou um produto específico (todas as
-     situações daquele produto) — baixa exatamente o recorte desta tela #}
   {% if status_atual or produto_atual %}
   <div class="col-md-2">
     <a href="{% url 'planilha_equipamentos' %}?{{ request.GET.urlencode }}"
